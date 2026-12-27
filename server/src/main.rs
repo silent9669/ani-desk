@@ -1,11 +1,15 @@
 mod db;
+use ani_desk_core::availability::{
+    self, classify_provider_error, source_dto, AnimeDto, ProviderAvailabilityDto, SourceDto,
+};
+use ani_desk_core::media;
 
 use ani_desk_core::{
     catalog::{CatalogClient, CatalogFilters},
     config::Config,
     db::Database,
     metadata::MetadataCache,
-    providers::{Anime, AnimeProvider, Language, ProviderRegistry, StreamInfo},
+    providers::{ProviderRegistry, StreamInfo},
 };
 use anyhow::{Context, Result};
 use axum::{
@@ -192,6 +196,8 @@ struct AvailabilityInput {
     catalog_id: i64,
     title: String,
     language_group_filter: Option<String>,
+    #[serde(default)]
+    aliases: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -275,34 +281,6 @@ struct ResourceQuery {
     token: String,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SourceDto {
-    name: String,
-    language: String,
-    language_group: String,
-    status: String,
-    failure_code: Option<String>,
-    capabilities: ani_desk_core::providers::ProviderCapabilities,
-    website_url: Option<String>,
-    verification_url: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AnimeDto {
-    id: String,
-    catalog_id: Option<i64>,
-    provider: String,
-    title: String,
-    cover_url: String,
-    banner_url: Option<String>,
-    language: String,
-    total_episodes: Option<u32>,
-    synopsis: Option<String>,
-    is_favorite: bool,
-}
-
 #[derive(Debug, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct AnimeDetailsDto {
@@ -310,16 +288,6 @@ struct AnimeDetailsDto {
     banner_url: Option<String>,
     total_episodes: Option<u32>,
     synopsis: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AvailabilityDto {
-    provider: String,
-    language: String,
-    status: String,
-    failure_code: Option<String>,
-    anime: Option<AnimeDto>,
 }
 
 #[derive(Debug, Serialize)]
@@ -647,35 +615,9 @@ async fn list_sources(
             .providers
             .list_providers()
             .iter()
-            .map(|provider| SourceDto {
-                name: provider.name().into(),
-                language: language_label(provider.language()).into(),
-                language_group: language_group(provider.language()).into(),
-                status: "unknown".into(),
-                failure_code: None,
-                capabilities: provider.capabilities(),
-                website_url: provider.website_url().map(str::to_string),
-                verification_url: provider.verification_url().map(str::to_string),
-            })
+            .map(|provider| source_dto(provider.as_ref(), "unknown", None))
             .collect(),
     ))
-}
-
-fn source_dto(
-    provider: &dyn AnimeProvider,
-    status: &str,
-    failure_code: Option<String>,
-) -> SourceDto {
-    SourceDto {
-        name: provider.name().into(),
-        language: language_label(provider.language()).into(),
-        language_group: language_group(provider.language()).into(),
-        status: status.into(),
-        failure_code,
-        capabilities: provider.capabilities(),
-        website_url: provider.website_url().map(str::to_string),
-        verification_url: provider.verification_url().map(str::to_string),
-    }
 }
 
 async fn list_provider_health(
@@ -719,7 +661,7 @@ async fn check_provider_health(
         }
         let provider = provider.clone();
         tasks.spawn(async move {
-            let result = provider.health_check().await;
+            let result = availability::check_health(provider.as_ref()).await;
             match result {
                 Ok(()) => source_dto(provider.as_ref(), "healthy", None),
                 Err(error) => source_dto(
@@ -834,48 +776,18 @@ async fn availability(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(input): Json<AvailabilityInput>,
-) -> ApiResult<Json<Vec<AvailabilityDto>>> {
+) -> ApiResult<Json<Vec<ProviderAvailabilityDto>>> {
     require_user(&state, &headers).await?;
-    let _catalog_id = input.catalog_id;
-    let mut values = Vec::new();
-    for provider in state.providers.list_providers() {
-        if input
-            .language_group_filter
-            .as_deref()
-            .is_some_and(|group| group != language_group(provider.language()))
-        {
-            continue;
-        }
-        let result = provider.search(input.title.trim()).await;
-        let (status, failure_code, anime) = match result {
-            Ok(items) => {
-                let selected =
-                    best_title_match(items, &input.title).map(|anime| map_anime(anime, None));
-                if selected.is_some() {
-                    ("available".into(), None, selected)
-                } else {
-                    (
-                        "unavailable".into(),
-                        Some("TITLE_NOT_AVAILABLE".into()),
-                        None,
-                    )
-                }
-            }
-            Err(error) => (
-                "unavailable".into(),
-                Some(classify_provider_error(&error.to_string()).into()),
-                None,
-            ),
-        };
-        values.push(AvailabilityDto {
-            provider: provider.name().into(),
-            language: language_label(provider.language()).into(),
-            status,
-            failure_code,
-            anime,
-        });
-    }
-    Ok(Json(values))
+    Ok(Json(
+        availability::resolve(
+            &state.providers,
+            input.catalog_id,
+            &input.title,
+            &input.aliases,
+            input.language_group_filter.as_deref(),
+        )
+        .await,
+    ))
 }
 
 async fn search_source(
@@ -896,19 +808,22 @@ async fn search_source(
             false,
         )
     })?;
-    let values = provider.search(input.query.trim()).await.map_err(|error| {
-        ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            classify_provider_error(&error.to_string()),
-            "provider-search",
-            "The provider could not complete this search.",
-            true,
-        )
-    })?;
+    let values = provider
+        .timed_search(input.query.trim())
+        .await
+        .map_err(|error| {
+            ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                classify_provider_error(&error.to_string()),
+                "provider-search",
+                "The provider could not complete this search.",
+                true,
+            )
+        })?;
     Ok(Json(
         values
             .into_iter()
-            .map(|anime| map_anime(anime, None))
+            .map(|anime| availability::map_anime(anime, false, None))
             .collect(),
     ))
 }
@@ -967,7 +882,7 @@ async fn episodes(
             )
         })?;
     Ok(Json(json!(provider
-        .get_episodes(&input.anime_id)
+        .episodes_for(&input.anime_id)
         .await
         .map_err(|error| ApiError::new(
             StatusCode::BAD_GATEWAY,
@@ -1027,14 +942,7 @@ async fn playback(
         session_id: id.clone(),
         playback_url: playback_url.clone(),
         original_url: playback_url,
-        stream_kind: if stream.video_url.to_ascii_lowercase().contains(".m3u8") {
-            "hls"
-        } else if stream.video_url.to_ascii_lowercase().contains(".mpd") {
-            "dash"
-        } else {
-            "native"
-        }
-        .into(),
+        stream_kind: ani_desk_core::media::stream_kind(&stream.video_url, "").into(),
         subtitles,
         qualities: stream.qualities,
         can_fallback_to_mpv: false,
@@ -1175,22 +1083,31 @@ async fn proxy_media_url(
     url: Url,
     incoming: &HeaderMap,
 ) -> ApiResult<Response> {
+    let subtitle = session
+        .stream
+        .subtitles
+        .iter()
+        .any(|t| Url::parse(&t.url).as_ref() == Ok(&url));
+    let original_kind = media::stream_kind(url.as_str(), "");
+    let wrapped = media::is_wrapped_segment(&url, "");
     let mut request = state
         .media_client
         .get(url.clone())
-        .headers(stream_headers(&session.stream)?);
-    if let Some(range) = incoming
-        .get(header::RANGE)
-        .and_then(|value| value.to_str().ok())
-    {
-        request = request.header(reqwest::header::RANGE, range);
+        .headers(stream_headers(&session.stream)?)
+        .header(reqwest::header::ACCEPT_ENCODING, "identity");
+    if !subtitle && original_kind == "native" && !wrapped {
+        for name in [header::RANGE, header::IF_RANGE] {
+            if let Some(value) = incoming.get(&name).and_then(|h| h.to_str().ok()) {
+                request = request.header(name.as_str(), value);
+            }
+        }
     }
     let response = request.send().await.map_err(|error| {
         ApiError::new(
             StatusCode::BAD_GATEWAY,
             "PROXY_FAILED",
             "playback",
-            error.to_string(),
+            error.without_url().to_string(),
             true,
         )
     })?;
@@ -1201,80 +1118,75 @@ async fn proxy_media_url(
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
-    let hls = url.path().to_ascii_lowercase().contains(".m3u8")
-        || content_type
-            .as_deref()
-            .is_some_and(|value| value.contains("mpegurl"));
-    if hls {
-        let text = response
-            .error_for_status()
-            .map_err(|error| {
-                ApiError::new(
-                    StatusCode::BAD_GATEWAY,
-                    "PROXY_FAILED",
-                    "playback",
-                    error.to_string(),
-                    true,
-                )
-            })?
-            .text()
+    let url = response.url().clone();
+    let mime = content_type.as_deref().unwrap_or_default();
+    let kind = match media::stream_kind(url.as_str(), mime) {
+        "native" => original_kind,
+        kind => kind,
+    };
+    if subtitle {
+        let body = media::subtitle_body(response)
             .await
-            .map_err(|error| {
-                ApiError::new(
-                    StatusCode::BAD_GATEWAY,
-                    "PROXY_FAILED",
-                    "playback",
-                    error.to_string(),
-                    true,
-                )
-            })?;
-        let mut resources = session.resources.lock().await;
-        let rewritten =
-            rewrite_hls_manifest(session_id, &session.secret, &url, &text, &mut resources);
-        return Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "application/vnd.apple.mpegurl")
-            .header(header::CACHE_CONTROL, "no-store")
-            .body(Body::from(rewritten))
-            .map_err(|error| ApiError::internal("playback", error));
+            .map_err(|e| ApiError::internal("subtitles", e))?;
+        return Ok((
+            [
+                (header::CONTENT_TYPE, "text/vtt; charset=utf-8"),
+                (header::CACHE_CONTROL, "private, no-store"),
+            ],
+            body,
+        )
+            .into_response());
     }
-
-    let dash = url.path().to_ascii_lowercase().contains(".mpd")
-        || content_type
-            .as_deref()
-            .is_some_and(|value| value.contains("dash+xml"));
-    if dash {
-        let text = response
-            .error_for_status()
-            .map_err(|error| {
-                ApiError::new(
-                    StatusCode::BAD_GATEWAY,
-                    "PROXY_FAILED",
-                    "playback",
-                    error.to_string(),
-                    true,
-                )
-            })?
-            .text()
+    if status == StatusCode::OK && (wrapped || media::is_wrapped_segment(&url, mime)) {
+        let body = media::segment_body(response)
             .await
-            .map_err(|error| {
-                ApiError::new(
-                    StatusCode::BAD_GATEWAY,
-                    "PROXY_FAILED",
-                    "playback",
-                    error.to_string(),
-                    true,
-                )
-            })?;
+            .map_err(|e| ApiError::internal("segment", e))?;
+        return Ok((
+            [
+                (header::CONTENT_TYPE, "video/mp2t"),
+                (header::CACHE_CONTROL, "private, no-store"),
+            ],
+            body,
+        )
+            .into_response());
+    }
+    if kind != "native" {
+        let data = media::read_limited(
+            response
+                .error_for_status()
+                .map_err(|_| invalid_media_resource())?,
+            8 * 1024 * 1024,
+        )
+        .await
+        .map_err(|_| invalid_media_resource())?;
+        let text = String::from_utf8_lossy(&data);
         let mut resources = session.resources.lock().await;
-        let rewritten =
-            rewrite_dash_manifest(session_id, &session.secret, &url, &text, &mut resources);
-        return Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "application/dash+xml; charset=utf-8")
-            .header(header::CACHE_CONTROL, "no-store")
-            .body(Body::from(rewritten))
-            .map_err(|error| ApiError::internal("playback", error));
+        let (mime, rewritten) = if kind == "hls" {
+            if !text
+                .trim_start_matches('\u{feff}')
+                .trim_start()
+                .starts_with("#EXTM3U")
+            {
+                return Err(invalid_media_resource());
+            }
+            (
+                "application/vnd.apple.mpegurl",
+                rewrite_hls_manifest(session_id, &session.secret, &url, &text, &mut resources),
+            )
+        } else {
+            (
+                "application/dash+xml; charset=utf-8",
+                rewrite_dash_manifest(session_id, &session.secret, &url, &text, &mut resources),
+            )
+        };
+        return Ok((
+            [
+                (header::CONTENT_TYPE, mime),
+                (header::CACHE_CONTROL, "private, no-store"),
+            ],
+            rewritten,
+        )
+            .into_response());
     }
 
     let mut builder = Response::builder()
@@ -1310,35 +1222,9 @@ fn rewrite_hls_manifest(
     manifest: &str,
     resources: &mut HashMap<String, MediaResource>,
 ) -> String {
-    manifest
-        .lines()
-        .map(|line| {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                return String::new();
-            }
-            if !trimmed.starts_with('#') {
-                return base
-                    .join(trimmed)
-                    .map(|url| registered_resource_url(session_id, secret, resources, &url))
-                    .unwrap_or_else(|_| line.to_string());
-            }
-            if let Some(uri) = quoted_attribute(trimmed, "URI") {
-                if let Ok(url) = base.join(&uri) {
-                    return line.replacen(
-                        &format!("URI=\"{uri}\""),
-                        &format!(
-                            "URI=\"{}\"",
-                            registered_resource_url(session_id, secret, resources, &url)
-                        ),
-                        1,
-                    );
-                }
-            }
-            line.to_string()
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    media::rewrite_hls(base, manifest, |url| {
+        registered_resource_url(session_id, secret, resources, url)
+    })
 }
 
 fn rewrite_dash_manifest(
@@ -1348,50 +1234,9 @@ fn rewrite_dash_manifest(
     manifest: &str,
     resources: &mut HashMap<String, MediaResource>,
 ) -> String {
-    let mut output = String::with_capacity(manifest.len() + 128);
-    let mut remaining = manifest;
-    let mut found_base = false;
-    while let Some(start) = remaining.find("<BaseURL") {
-        let Some(open_end_relative) = remaining[start..].find('>') else {
-            break;
-        };
-        let open_end = start + open_end_relative + 1;
-        let Some(close_relative) = remaining[open_end..].find("</BaseURL>") else {
-            break;
-        };
-        let close = open_end + close_relative;
-        output.push_str(&remaining[..open_end]);
-        let original = remaining[open_end..close].trim();
-        let absolute = manifest_url
-            .join(original)
-            .unwrap_or_else(|_| manifest_url.clone());
-        output.push_str(&registered_dash_base(
-            session_id, secret, resources, &absolute,
-        ));
-        output.push_str("</BaseURL>");
-        remaining = &remaining[close + "</BaseURL>".len()..];
-        found_base = true;
-    }
-    output.push_str(remaining);
-    if found_base {
-        return output;
-    }
-    if let Some(mpd_start) = output.find("<MPD") {
-        if let Some(relative_end) = output[mpd_start..].find('>') {
-            let insert_at = mpd_start + relative_end + 1;
-            let parent = manifest_url
-                .join(".")
-                .unwrap_or_else(|_| manifest_url.clone());
-            output.insert_str(
-                insert_at,
-                &format!(
-                    "<BaseURL>{}</BaseURL>",
-                    registered_dash_base(session_id, secret, resources, &parent)
-                ),
-            );
-        }
-    }
-    output
+    media::rewrite_dash(manifest_url, manifest, |url| {
+        registered_dash_base(session_id, secret, resources, url)
+    })
 }
 
 fn registered_dash_base(
@@ -1812,6 +1657,10 @@ fn hls_body_stream(
             let mut response = client.get(segment).headers(headers.clone()).send().await
                 .map_err(std::io::Error::other)?
                 .error_for_status().map_err(std::io::Error::other)?;
+            if media::is_wrapped_segment(response.url(),response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).unwrap_or_default()) {
+                yield Bytes::from(media::segment_body(response).await.map_err(std::io::Error::other)?);
+                continue;
+            }
             while let Some(chunk) = response.chunk().await.map_err(std::io::Error::other)? {
                 yield chunk;
             }
@@ -1994,7 +1843,7 @@ async fn resolve_stream(
         )
     })?;
     provider_ref
-        .get_stream_url(episode_id)
+        .resolve_stream(episode_id)
         .await
         .map_err(|error| {
             ApiError::new(
@@ -2118,68 +1967,6 @@ fn session_cookie(token: &str, secure: bool, max_age: u64) -> String {
         "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{}",
         if secure { "; Secure" } else { "" }
     )
-}
-
-fn language_label(language: Language) -> &'static str {
-    match language {
-        Language::English => "English",
-        Language::Vietnamese => "Vietnamese",
-    }
-}
-fn language_group(language: Language) -> &'static str {
-    match language {
-        Language::English => "english",
-        Language::Vietnamese => "vietnamese",
-    }
-}
-
-fn map_anime(anime: Anime, catalog_id: Option<i64>) -> AnimeDto {
-    AnimeDto {
-        id: anime.id,
-        catalog_id,
-        provider: anime.provider,
-        title: anime.title,
-        cover_url: anime.cover_url,
-        banner_url: anime.banner_url,
-        language: language_label(anime.language).into(),
-        total_episodes: anime.total_episodes,
-        synopsis: anime.synopsis,
-        is_favorite: false,
-    }
-}
-
-fn normalize_title(value: &str) -> String {
-    value
-        .chars()
-        .filter(|value| value.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-fn best_title_match(items: Vec<Anime>, title: &str) -> Option<Anime> {
-    let target = normalize_title(title);
-    items.into_iter().min_by_key(|anime| {
-        let value = normalize_title(&anime.title);
-        if value == target {
-            0
-        } else if value.contains(&target) || target.contains(&value) {
-            1
-        } else {
-            2
-        }
-    })
-}
-
-fn classify_provider_error(value: &str) -> &'static str {
-    let lower = value.to_ascii_lowercase();
-    if lower.contains("captcha") || lower.contains("cloudflare") {
-        "PROVIDER_CAPTCHA"
-    } else if lower.contains("403") || lower.contains("forbidden") {
-        "STREAM_FORBIDDEN"
-    } else if lower.contains("429") {
-        "PROVIDER_RATE_LIMITED"
-    } else {
-        "PROVIDER_UNAVAILABLE"
-    }
 }
 
 fn non_empty(value: String) -> Option<String> {

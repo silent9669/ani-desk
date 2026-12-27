@@ -2,6 +2,16 @@
   <img src="logo_curved.png" alt="ani-desk logo" width="128" style="border-radius: 25px; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
 </div>
 
+## Desktop appearance
+
+With the macOS 26 SDK or later, the Mac build uses AppKit Liquid Glass for the navigation controls on macOS 26 and later. The Mac app loads SF Symbols from the system at runtime. Older systems and the web client use the adaptive toolbar in `web/src/glass.css`. In Settings, choose Graphite, OLED Theatre or Device Contrast, adjust text size, or change the reading font.
+
+Use ⌘1–4 for Home, Browse, My List and Downloads, ⌘F to search, and ⌘, for Settings. Choose Watch options to see available sources before opening an episode. The toolbar hides during playback.
+
+## Local playback changes
+
+See [Source search and playback](docs/PLAYBACK.md) for the four new providers, source switching, mpv, configuration and verification commands. The package links below refer to upstream releases.
+
 ## Installation
 
 ### macOS

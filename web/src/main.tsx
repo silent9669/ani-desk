@@ -17,7 +17,7 @@ import "@fontsource/noto-sans/vietnamese-400.css";
 import "@fontsource/noto-sans/vietnamese-500.css";
 import "@fontsource/noto-sans/vietnamese-600.css";
 import App from "./App";
-import "./styles.css";
+import "./glass.css";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

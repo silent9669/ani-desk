@@ -11,6 +11,7 @@ const ANILIST_API: &str = "https://graphql.anilist.co";
 pub struct CatalogAnime {
     pub catalog_id: i64,
     pub title: String,
+    pub romaji_title: Option<String>,
     pub native_title: Option<String>,
     pub description: Option<String>,
     pub cover_url: String,
@@ -325,6 +326,7 @@ fn parse_media(media: &serde_json::Value) -> Option<CatalogAnime> {
     Some(CatalogAnime {
         catalog_id,
         title,
+        romaji_title: media["title"]["romaji"].as_str().map(str::to_string),
         native_title: media["title"]["native"].as_str().map(str::to_string),
         description: media["description"].as_str().map(str::to_string),
         cover_url,
@@ -408,6 +410,7 @@ mod tests {
         let mut items = vec![CatalogAnime {
             catalog_id: 1,
             title: "Example".into(),
+            romaji_title: None,
             native_title: None,
             description: None,
             cover_url: "cover".into(),

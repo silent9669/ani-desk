@@ -1043,6 +1043,8 @@ impl AnimeProvider for AllAnimeProvider {
 
                 if !id.is_empty() && !name.is_empty() {
                     results.push(Anime {
+                        alt_title: None,
+                        anilist_id: None,
                         id,
                         provider: "AllAnime".to_string(),
                         title: name,
@@ -1088,6 +1090,8 @@ impl AnimeProvider for AllAnimeProvider {
         let synopsis = show["description"].as_str().map(str::to_string);
 
         Ok(Some(Anime {
+            alt_title: None,
+            anilist_id: None,
             id,
             provider: "AllAnime".to_string(),
             title,
@@ -1314,7 +1318,7 @@ impl AnimeProvider for AllAnimeProvider {
 fn decode_hex_32(value: &str) -> Result<[u8; 32]> {
     anyhow::ensure!(value.len() == 64, "expected 64 hexadecimal characters");
     let mut bytes = [0u8; 32];
-    for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
+    for (index, pair) in value.as_bytes().as_chunks::<2>().0.iter().enumerate() {
         let pair = std::str::from_utf8(pair).context("AES key was not valid UTF-8")?;
         bytes[index] = u8::from_str_radix(pair, 16).context("AES key contained non-hex data")?;
     }
@@ -1476,6 +1480,8 @@ https://cdn.example/720/index.m3u8
     #[test]
     fn search_score_prefers_main_long_running_series() {
         let special = Anime {
+            alt_title: None,
+            anilist_id: None,
             id: "special".into(),
             provider: "AllAnime".into(),
             title: "One Piece: Episode of Skypiea".into(),
@@ -1486,6 +1492,8 @@ https://cdn.example/720/index.m3u8
             synopsis: None,
         };
         let series = Anime {
+            alt_title: None,
+            anilist_id: None,
             id: "series".into(),
             provider: "AllAnime".into(),
             title: "One Piece".into(),

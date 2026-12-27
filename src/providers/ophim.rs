@@ -204,6 +204,8 @@ impl AnimeProvider for OphimProvider {
 
                     if !slug.is_empty() && !name.is_empty() {
                         results.push(Anime {
+                            alt_title: item["origin_name"].as_str().map(str::to_owned),
+                            anilist_id: None,
                             id: slug,
                             provider: "OPhim".to_string(),
                             title: name,
@@ -265,6 +267,8 @@ impl AnimeProvider for OphimProvider {
         };
 
         Ok(Some(Anime {
+            alt_title: None,
+            anilist_id: None,
             id: anime_id.to_string(),
             provider: "OPhim".to_string(),
             title,

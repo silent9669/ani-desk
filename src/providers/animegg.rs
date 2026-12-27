@@ -79,6 +79,8 @@ impl AnimeGgProvider {
             .captures_iter(html)
             .map(|capture| {
                 Ok(Anime {
+                    alt_title: None,
+                    anilist_id: None,
                     id: capture["id"].to_string(),
                     provider: "AnimeGG".into(),
                     title: clean_html(&capture["title"]),
@@ -208,6 +210,8 @@ impl AnimeProvider for AnimeGgProvider {
             .unwrap_or_default();
         let episodes = Self::parse_episodes(&html)?;
         Ok(Some(Anime {
+            alt_title: None,
+            anilist_id: None,
             id: anime_id.to_string(),
             provider: self.name().into(),
             title,

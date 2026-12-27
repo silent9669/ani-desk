@@ -292,7 +292,8 @@ async fn download_hls(
 
     for (index, segment) in playlist.segments.into_iter().enumerate() {
         let bytes = fetch_bytes(client, segment, "HLS media segment").await?;
-        file.write_all(&bytes)
+        let bytes = ani_desk_core::media::segment_payload(&bytes)?;
+        file.write_all(bytes)
             .await
             .context("Could not write an HLS media segment")?;
         downloaded += bytes.len() as u64;

@@ -5,6 +5,12 @@
 #   Linux: ~/.config/ani-desk/config.toml
 
 [sources]
+# Subtitle sources adapted from ani-tui 5.4.0
+miruro = true
+anizone = true
+animehay = true
+vsmov = true
+
 # Enable AllAnime source (English)
 allanime = true
 
@@ -28,7 +34,7 @@ animevietsub = true
 animetvn = false
 niniyo = false
 
-# Experimental English source. Disabled until direct playback certification passes.
+# Reserved for old configurations. The desktop HiAnime stub is excluded.
 hianime = false
 
 [theme]
