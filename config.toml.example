@@ -24,7 +24,9 @@ moviebox = true
 kkphim = true
 
 # Enable OPhim source (Vietnamese)
-ophim = true
+ophim = false # API currently returns 404
+peertube = true
+blender = true
 
 # Enable AnimeVietSub through the AniMapper streaming API (Vietnamese)
 animevietsub = true

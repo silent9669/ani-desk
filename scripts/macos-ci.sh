@@ -18,6 +18,8 @@ plutil -lint "$app/Contents/Info.plist"
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 node --test tests/*.test.mjs
+cargo test -p ani-desk --locked offline_round_trip -- --ignored
+cargo test -p ani-desk --locked decodes_synthetic_hls_frames -- --ignored
 smoke=$(mktemp -d)
 HOME="$smoke" CFFIXED_USER_HOME="$smoke" "$app/Contents/MacOS/ani-desk" >"$smoke/launch.log" 2>&1 &
 pid=$!

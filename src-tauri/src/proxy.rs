@@ -30,6 +30,7 @@ pub struct ProxyState {
 
 #[derive(Clone)]
 struct ProxySession {
+    files: Vec<std::path::PathBuf>,
     stream_url: String,
     headers: HashMap<String, String>,
     created: Instant,
@@ -104,6 +105,7 @@ impl ProxyState {
 
         let app = Router::new()
             .route("/play/:session_id", get(play_session))
+            .route("/local/:session_id/:index", get(play_file))
             .route("/resource/:session_id/:token", get(play_resource))
             .route(
                 "/dash/:session_id/base/:token/*path",
@@ -168,6 +170,7 @@ impl ProxyState {
         sessions.insert(
             session_id,
             ProxySession {
+                files: vec![],
                 stream_url: stream.video_url.clone(),
                 headers: stream.headers.clone(),
                 allow_invalid_certs: requires_insecure_tls(stream),
@@ -179,12 +182,74 @@ impl ProxyState {
         Ok(playback)
     }
 
+    pub async fn local(
+        &self,
+        path: std::path::PathBuf,
+        tracks: Vec<(String, std::path::PathBuf)>,
+    ) -> Result<PlaybackSession> {
+        // Reuse session expiration and the same opaque IDs that mpv understands.
+        let mut session = self
+            .create_session(&StreamInfo {
+                video_url: "offline:".into(),
+                subtitles: vec![],
+                qualities: vec![],
+                headers: Default::default(),
+            })
+            .await?;
+        let base = format!("{}/local/{}", self.base_url, session.session_id);
+        session.playback_url = format!("{base}/0");
+        let mut files = vec![path];
+        for (language, file) in tracks {
+            session.subtitles.push(Subtitle {
+                language,
+                url: format!("{base}/{}", files.len()),
+            });
+            files.push(file);
+        }
+        let mut sessions = self.sessions.write().await;
+        let entry = sessions
+            .get_mut(&session.session_id)
+            .context("Session expired")?;
+        entry.files = files;
+        entry.playback = session.clone();
+        Ok(session)
+    }
+
     pub async fn playback(&self, id: &str) -> Option<PlaybackSession> {
         self.sessions
             .read()
             .await
             .get(id)
             .map(|s| s.playback.clone())
+    }
+}
+
+async fn play_file(
+    State(state): State<ProxyState>,
+    Path((id, index)): Path<(String, usize)>,
+    req: axum::extract::Request,
+) -> Response<Body> {
+    let file = state
+        .sessions
+        .read()
+        .await
+        .get(&id)
+        .filter(|s| s.created.elapsed() < Duration::from_secs(6 * 3600))
+        .and_then(|s| s.files.get(index))
+        .cloned();
+    let Some(path) = file else {
+        return text_response(StatusCode::NOT_FOUND, "Unknown local track");
+    };
+    if !tokio::fs::symlink_metadata(&path)
+        .await
+        .is_ok_and(|m| m.is_file())
+    {
+        return text_response(StatusCode::NOT_FOUND, "File unavailable");
+    }
+    let mut service = tower_http::services::ServeFile::new(path);
+    match service.try_call(req).await {
+        Ok(response) => response.map(Body::new),
+        Err(_) => text_response(StatusCode::NOT_FOUND, "File unavailable"),
     }
 }
 
@@ -694,6 +759,50 @@ mod tests {
             String::from_utf8_lossy(&mpv.stdout),
             String::from_utf8_lossy(&mpv.stderr)
         );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod offline_tests {
+    use super::*;
+    #[tokio::test]
+    async fn offline_playback_seeks_and_serves_only_registered_captions() -> Result<()> {
+        let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        tokio::fs::create_dir(&root).await?;
+        let path = root.join("a.mp4");
+        let sub = root.join("a.vtt");
+        tokio::fs::write(&path, b"0123456789").await?;
+        tokio::fs::write(&sub, b"WEBVTT").await?;
+        let state = ProxyState::start().await?;
+        let session = state.local(path, vec![("en".into(), sub)]).await?;
+        let client = Client::new();
+        let response = client
+            .get(&session.playback_url)
+            .header("Range", "bytes=2-4")
+            .send()
+            .await?;
+        assert_eq!(response.status().as_u16(), 206);
+        assert_eq!(response.text().await?, "234");
+        assert_eq!(
+            client
+                .get(&session.subtitles[0].url)
+                .send()
+                .await?
+                .text()
+                .await?,
+            "WEBVTT"
+        );
+        assert_eq!(
+            client
+                .get(format!("{}2", session.playback_url))
+                .send()
+                .await?
+                .status()
+                .as_u16(),
+            404
+        );
+        tokio::fs::remove_dir_all(root).await?;
         Ok(())
     }
 }

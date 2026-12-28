@@ -180,10 +180,10 @@ function App() {
       return;
     }
 
-    const handle = window.setTimeout(() => void searchCatalog(cleanQuery), 320);
+    const handle = window.setTimeout(() => void searchCatalog(cleanQuery, allSources ? undefined : selectedSource), 320);
 
     return () => window.clearTimeout(handle);
-  }, [query, route, languageGroup, allSources]);
+  }, [query, route, languageGroup, allSources, allSources ? null : selectedSource?.name]);
 
   useEffect(() => {
     if (!sources.length) return;
@@ -523,7 +523,7 @@ function App() {
     }
     setAllSources(false);
     setCatalogSelection(null);
-    if (!allSources) void searchCatalog(query, source);
+    if (!allSources && selectedSource?.name === source.name) void searchCatalog(query, source);
   }
 
   function selectSearchLanguage(group: Group) {
@@ -829,7 +829,13 @@ function App() {
 
   async function openDownloadedFile(id: string) {
     try {
-      await api.openDownload(id);
+      const item = downloads.find(entry => entry.id === id);
+      if (!item?.fileExists) throw new Error("Download not found");
+      const playback = await invoke<PlayerContext["playback"]>("prepare_download", { id });
+      const episode = { id: item.episodeId, number: item.episodeNumber, title: item.episodeTitle };
+      const prior = continueWatching.find(row => row.animeId === animeKey(item.provider,item.animeId) && row.episodeNumber === item.episodeNumber);
+      setPlayer({ playback, offline: true, episode, episodes: [episode], startTime: prior?.positionSeconds ?? 0,
+        anime: { id: item.animeId, provider: item.provider, title: item.animeTitle, coverUrl: item.coverUrl, language: "Offline", isFavorite: false } });
     } catch (err) {
       setError(toAppError(err, "downloads"));
       await refreshDownloads().catch(() => undefined);
@@ -2137,6 +2143,7 @@ function DownloadsPage({
                   <button className="primary" disabled={!item.fileExists} onClick={() => onOpen(item.id)}>
                     <Play size={16} fill="currentColor" /> Play
                   </button>
+                  <button disabled={!item.fileExists} onClick={() => void api.openDownload(item.id).catch(() => onRefresh())} title="Open in your default video player">External</button>
                   <button disabled={!item.fileExists} onClick={() => onReveal(item.id)} title="Show in Finder or Explorer">
                     <FolderOpen size={17} /> <span>Show</span>
                   </button>

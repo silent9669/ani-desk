@@ -249,7 +249,7 @@ def test_t1_search_idle_banner_and_suggestion(mocked_page):
     mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     welcome = mocked_page.locator(".search-welcome")
     expect(welcome).to_be_visible()
-    expect(welcome).to_contain_text("Search AllAnime")
+    expect(welcome).to_contain_text("Search all sources")
     expect(welcome).to_contain_text("Your query stays in place")
     welcome.get_by_role("button", name="One Piece").click()
     expect(mocked_page.locator(".search-input-shell input")).to_have_value("One Piece")
@@ -260,7 +260,7 @@ def test_t1_search_provider_chips(mocked_page):
     expect(mocked_page.locator(".search-stage .search-command-panel")).to_be_visible()
     chips = mocked_page.locator(".search-stage .provider-chip")
     expect(chips.first).to_be_visible()
-    expect(chips).to_have_count(3)
+    expect(chips).to_have_count(4)
     expect(mocked_page.locator(".search-stage .provider-chip:has-text('MovieBox')")).to_be_visible()
     spacing_ok = mocked_page.evaluate("""() => {
         const input = document.querySelector('.search-stage .search-input-shell');
@@ -622,7 +622,8 @@ def test_t1_episode_download_completes_without_opening_player(mocked_page):
 
     mocked_page.locator(".detail-back-button").click()
     mocked_page.locator(".search-command-panel button[aria-label='Back']").click()
-    mocked_page.get_by_role("button", name="Downloads 1").click()
+    expect(mocked_page.locator(".app-navigation [aria-label=Downloads] b")).to_have_text("1")
+    mocked_page.get_by_role("button", name="Downloads").click()
     expect(mocked_page.locator(".downloads-page")).to_be_visible()
     expect(mocked_page.locator(".download-library-row")).to_have_count(1)
     expect(mocked_page.locator(".download-library-row")).to_contain_text("Naruto Shippuden")
@@ -880,7 +881,7 @@ def test_t2_search_catalog_rate_limit_keeps_provider_results(mocked_page):
     mocked_page.locator(".search-input-shell input").fill("mushoku")
     mocked_page.wait_for_selector(".search-result")
     expect(mocked_page.locator(".error-notice")).to_have_count(0)
-    expect(mocked_page.locator(".search-results-pane")).to_contain_text("AllAnime Results")
+    expect(mocked_page.locator(".search-results-pane")).to_contain_text("AllAnime · AnimeGG · MovieBox")
     expect(mocked_page.locator(".search-preview h1")).to_have_text("Naruto Shippuden")
 
 def test_t2_provider_only_film_search_does_not_need_anilist(mocked_page):
@@ -888,7 +889,7 @@ def test_t2_provider_only_film_search_does_not_need_anilist(mocked_page):
     mocked_page.locator(".language-switch button").nth(1).click()
     mocked_page.locator(".search-input-shell input").fill("cinema")
     mocked_page.wait_for_selector(".search-result")
-    expect(mocked_page.locator(".search-results-pane")).to_contain_text("KKPhim Results")
+    expect(mocked_page.locator(".search-results-pane")).to_contain_text("KKPhim · OPhim")
     expect(mocked_page.locator(".search-results-pane")).to_contain_text("Cinema Film")
     expect(mocked_page.locator(".search-preview h1")).to_have_text("Cinema Film")
     expect(mocked_page.locator(".search-results-pane")).not_to_contain_text("AniList Catalog")
@@ -1200,10 +1201,10 @@ def test_t3_search_provider_switch_reloads(mocked_page):
 
     mocked_page.locator(".language-switch button").nth(1).click()
     mocked_page.wait_for_timeout(500)
-    expect(mocked_page.locator(".availability-strip .provider-chip")).to_have_count(2)
+    expect(mocked_page.locator(".availability-strip .provider-chip")).to_have_count(3)
     expect(mocked_page.locator(".search-input-shell input")).to_have_value("Naruto")
     mocked_page.locator(".availability-strip .provider-chip:has-text('OPhim')").click()
-    expect(mocked_page.locator(".search-results-pane")).to_contain_text("OPhim Results")
+    expect(mocked_page.locator(".search-results-pane")).to_contain_text("OPhim")
     expect(mocked_page.locator(".search-preview .eyebrow")).to_contain_text("OPhim")
 
 def test_t3_continue_watching_opens_saved_episode_detail(mocked_page):

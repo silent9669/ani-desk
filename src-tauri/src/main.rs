@@ -662,7 +662,7 @@ async fn download_episode(
 ) -> Result<DownloadResult, Box<AppErrorDto>> {
     let provider = request.provider.clone();
     let stream = resolve_stream(&state, &provider, &request.episode_id).await?;
-    let result = download::download_episode(&app, &stream, &request, &on_event)
+    let result = download::download_episode(&app, &state.proxy, &stream, &request, &on_event)
         .await
         .map_err(|error| app_error("DOWNLOAD_FAILED", "download", Some(&provider), error, true))?;
     let record = DownloadRecord {
@@ -726,6 +726,42 @@ async fn list_downloads(
 }
 
 #[tauri::command]
+async fn prepare_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<PlaybackDto, Box<AppErrorDto>> {
+    let record = get_download_record(&state, &id).await?;
+    let path = download::validated_registered_path(&app, &record.file_path)
+        .await
+        .map_err(|e| app_error("DOWNLOAD_FILE_UNAVAILABLE", "downloads", None, e, false))?;
+    if !path.is_file() {
+        return Err(app_error_message(
+            "DOWNLOAD_FILE_UNAVAILABLE",
+            "downloads",
+            None,
+            "File missing",
+            false,
+        ));
+    }
+    let captions = download::saved_captions(&path).await;
+    let session = state
+        .proxy
+        .local(path, captions)
+        .await
+        .map_err(|e| app_error("PROXY_FAILED", "downloads", None, e, true))?;
+    Ok(PlaybackDto {
+        session_id: session.session_id,
+        playback_url: session.playback_url.clone(),
+        original_url: session.playback_url,
+        stream_kind: "native".into(),
+        subtitles: session.subtitles.into_iter().map(map_subtitle).collect(),
+        qualities: vec![],
+        can_fallback_to_mpv: true,
+    })
+}
+
+#[tauri::command]
 async fn open_download(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -785,6 +821,9 @@ async fn delete_download(
         tokio::fs::remove_file(&path)
             .await
             .map_err(|error| app_error("DOWNLOAD_DELETE_FAILED", "downloads", None, error, true))?;
+    }
+    for (_, sub) in download::saved_captions(&path).await {
+        let _ = tokio::fs::remove_file(sub).await;
     }
     state
         .db
@@ -1371,6 +1410,7 @@ fn main() {
             get_anime_details,
             get_episodes,
             prepare_playback,
+            prepare_download,
             download_episode,
             list_downloads,
             open_download,

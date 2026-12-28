@@ -321,3 +321,4 @@
 @media (max-width: 760px) {
   .home-feature-copy .home-feature-description { max-width: calc(100vw - var(--edge) * 2); }
 }
+.update-prompt, .error-notice { top: calc(var(--chrome) + 10px); z-index: 401; }

@@ -8,6 +8,7 @@ pub mod kkphim;
 pub mod miruro;
 pub mod moviebox;
 pub mod ophim;
+pub mod peertube;
 pub mod vsmov;
 
 use crate::config::Config;
@@ -238,6 +239,12 @@ impl ProviderRegistry {
             providers.push(Arc::new(ophim::OphimProvider::new()));
         }
 
+        if config.sources.peertube {
+            providers.push(Arc::new(peertube::PeerTube::community()));
+        }
+        if config.sources.blender {
+            providers.push(Arc::new(peertube::PeerTube::blender()));
+        }
         Self { providers }
     }
 

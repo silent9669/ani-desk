@@ -202,6 +202,7 @@ export type EpisodeDownloadState = {
 };
 
 export type PlayerContext = {
+  offline?: boolean;
   anime: Anime;
   episode: Episode;
   episodes: Episode[];

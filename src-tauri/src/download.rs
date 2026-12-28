@@ -57,22 +57,40 @@ struct MediaPlaylist {
 
 pub async fn download_episode(
     app: &AppHandle,
+    proxy: &crate::proxy::ProxyState,
     stream: &StreamInfo,
     request: &DownloadRequest,
     on_event: &Channel<DownloadEvent>,
 ) -> Result<DownloadResult> {
     let source_url = Url::parse(&stream.video_url).context("Stream URL is invalid")?;
     let source_path = source_url.path().to_ascii_lowercase();
-    if source_path.contains(".mpd") {
-        bail!("DASH downloads are not supported by this provider yet");
-    }
-
     let client = build_client(stream)?;
-    let is_hls = source_path.contains(".m3u8");
-    let extension = if is_hls {
-        "ts"
+    let mime = if !source_path.ends_with(".m3u8") && !source_path.ends_with(".mpd") {
+        client
+            .head(source_url.clone())
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+            .ok()
+            .and_then(|r| {
+                r.headers()
+                    .get("content-type")?
+                    .to_str()
+                    .ok()
+                    .map(str::to_owned)
+            })
+            .unwrap_or_default()
     } else {
-        direct_media_extension(source_url.path())
+        String::new()
+    };
+    let kind = ani_desk_core::media::stream_kind(&stream.video_url, &mime);
+    let is_hls = kind == "hls";
+    let ffmpeg = tool("ffmpeg");
+    let extension = match kind {
+        "dash" => "mp4",
+        "hls" if ffmpeg.is_some() => "mp4",
+        "hls" => "ts",
+        _ => direct_media_extension(source_url.path()),
     };
     let destination = destination_path(app, request, extension).await?;
     let file_name = destination
@@ -95,7 +113,23 @@ pub async fn download_episode(
         },
     );
 
-    let outcome = if is_hls {
+    let outcome = if kind == "dash" || (is_hls && ffmpeg.is_some()) {
+        let session = proxy.create_session(stream).await?;
+        let result = remux(&session.playback_url, &partial, kind == "dash").await;
+        if result.is_err() && is_hls {
+            let _ = fs::remove_file(&partial).await;
+            // The built-in path also handles providers that wrap TS packets.
+            let raw = partial_path(&partial);
+            let converted = match download_hls(&client, source_url, &raw, on_event).await {
+                Ok(_) => remux(raw.to_str().context("Invalid path")?, &partial, false).await,
+                Err(err) => Err(err),
+            };
+            let _ = fs::remove_file(raw).await;
+            converted
+        } else {
+            result
+        }
+    } else if is_hls {
         download_hls(&client, source_url, &partial, on_event).await
     } else {
         download_direct(&client, source_url, &partial, on_event).await
@@ -114,6 +148,7 @@ pub async fn download_episode(
         return Err(error).with_context(|| format!("Could not finish {}", destination.display()));
     }
 
+    save_captions(&client, stream, &destination).await;
     send_event(
         on_event,
         DownloadEvent {
@@ -132,7 +167,11 @@ pub async fn download_episode(
         file_path: destination.to_string_lossy().into_owned(),
         file_name,
         bytes_downloaded,
-        media_kind: if is_hls { "hls-ts" } else { "direct" }.into(),
+        media_kind: if kind == "native" {
+            "direct".into()
+        } else {
+            format!("{kind}-{extension}")
+        },
     })
 }
 
@@ -231,6 +270,17 @@ async fn download_direct(
         .context("Direct media download failed")?
         .error_for_status()
         .context("The media host rejected the download")?;
+    let mime = response
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    anyhow::ensure!(
+        !mime.starts_with("text/")
+            && !mime.contains("json")
+            && ani_desk_core::media::stream_kind("", mime) == "native",
+        "Expected video data, received a page or manifest"
+    );
     let total = response.content_length();
     let mut file = File::create(partial)
         .await
@@ -266,6 +316,7 @@ async fn download_direct(
     file.flush()
         .await
         .context("Could not flush the media file")?;
+    anyhow::ensure!(downloaded > 0, "Empty video");
     Ok(downloaded)
 }
 
@@ -315,6 +366,7 @@ async fn download_hls(
     file.flush()
         .await
         .context("Could not flush the HLS media file")?;
+    anyhow::ensure!(downloaded > 0, "Empty video");
     Ok(downloaded)
 }
 
@@ -516,18 +568,176 @@ fn sanitize_file_component(value: &str) -> String {
 }
 
 fn direct_media_extension(path: &str) -> &'static str {
-    let lower = path.to_ascii_lowercase();
-    if lower.ends_with(".webm") {
-        "webm"
-    } else if lower.ends_with(".mkv") {
-        "mkv"
-    } else {
-        "mp4"
-    }
+    let ext = path.rsplit('.').next().unwrap_or_default();
+    [
+        "mkv", "webm", "m4v", "mov", "avi", "flv", "ogv", "ts", "m2ts", "wmv", "mpg", "mpeg", "3gp",
+    ]
+    .into_iter()
+    .find(|v| v.eq_ignore_ascii_case(ext))
+    .unwrap_or("mp4")
 }
 
 fn send_event(channel: &Channel<DownloadEvent>, event: DownloadEvent) {
     let _ = channel.send(event);
+}
+
+fn tool(name: &str) -> Option<PathBuf> {
+    let standard = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from);
+    standard
+        .into_iter()
+        .chain(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        ))
+        .filter(|d| d.is_absolute())
+        .map(|d| d.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
+        .find(|p| p.is_file())
+}
+
+async fn remux(input: &str, output: &Path, dash: bool) -> Result<u64> {
+    let ffmpeg = tool("ffmpeg").context("Install FFmpeg for adaptive downloads")?;
+    let mut temp = None;
+    let mut command = if dash {
+        let dir = output.with_file_name(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&dir).await?;
+        temp = Some(dir.clone());
+        // Some macOS FFmpeg builds omit the DASH demuxer. yt-dlp can read
+        // the existing loopback MPD, including separate audio/video renditions.
+        let mut cmd = tokio::process::Command::new(
+            tool("yt-dlp").context("Install yt-dlp for DASH downloads")?,
+        );
+        cmd.args([
+            "--ignore-config",
+            "--no-playlist",
+            "--no-progress",
+            "--no-part",
+            "--no-cache-dir",
+            "--ffmpeg-location",
+        ])
+        .arg(ffmpeg)
+        .args([
+            "-f",
+            "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
+            "--merge-output-format",
+            "mp4",
+            "--remux-video",
+            "mp4",
+            "-o",
+        ])
+        .arg(dir.join("media.%(ext)s"))
+        .arg("--")
+        .arg(input);
+        cmd
+    } else {
+        let mut cmd = tokio::process::Command::new(ffmpeg);
+        let protocol = if input.starts_with("http://127.0.0.1:") {
+            "http,tcp"
+        } else {
+            "file"
+        };
+        cmd.args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            protocol,
+            "-i",
+            input,
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0?",
+            "-c",
+            "copy",
+            "-movflags",
+            "+faststart",
+            "-f",
+            "mp4",
+            "-n",
+        ])
+        .arg(output);
+        cmd
+    };
+    let status = timeout(
+        DOWNLOAD_REQUEST_TIMEOUT,
+        command
+            .kill_on_drop(true)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status(),
+    )
+    .await;
+    if let Some(dir) = temp {
+        let moved = if matches!(&status,Ok(Ok(s)) if s.success()) {
+            fs::rename(dir.join("media.mp4"), output).await
+        } else {
+            Ok(())
+        };
+        let _ = fs::remove_dir_all(dir).await;
+        moved?;
+    }
+    anyhow::ensure!(status??.success(), "Could not remux adaptive video");
+    let len = fs::metadata(output).await?.len();
+    anyhow::ensure!(len > 0, "Empty adaptive download");
+    Ok(len)
+}
+
+pub fn caption_path(path: &Path, index: usize) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(".ani-{index}.vtt"));
+    PathBuf::from(name)
+}
+pub const CAPTIONS: usize = 8;
+async fn save_captions(client: &Client, stream: &StreamInfo, path: &Path) {
+    let mut tasks = tokio::task::JoinSet::new();
+    for (index, sub) in stream.subtitles.iter().take(CAPTIONS).enumerate() {
+        let dest = caption_path(path, index);
+        let request = client.get(&sub.url).timeout(Duration::from_secs(12));
+        let label = sub
+            .language
+            .chars()
+            .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+            .take(40)
+            .collect::<String>();
+        tasks.spawn(async move {
+            let body = ani_desk_core::media::subtitle_body(request.send().await?).await?;
+            anyhow::ensure!(body.contains("-->"), "No timed captions");
+            let text = body.replacen("WEBVTT", &format!("WEBVTT {label}"), 1);
+            let mut f = File::create_new(dest).await?;
+            f.write_all(text.as_bytes()).await?;
+            f.flush().await?;
+            Ok::<_, anyhow::Error>(())
+        });
+    }
+    while let Some(result) = tasks.join_next().await {
+        if !matches!(result, Ok(Ok(()))) {
+            tracing::warn!("A caption track could not be saved");
+        }
+    }
+}
+pub async fn saved_captions(path: &Path) -> Vec<(String, PathBuf)> {
+    use tokio::io::AsyncReadExt;
+    let mut tracks = vec![];
+    for i in 0..CAPTIONS {
+        let sub = caption_path(path, i);
+        if !fs::symlink_metadata(&sub).await.is_ok_and(|m| m.is_file()) {
+            continue;
+        }
+        let Ok(mut file) = File::open(&sub).await else {
+            continue;
+        };
+        let mut buf = [0; 160];
+        let Ok(n) = file.read(&mut buf).await else {
+            continue;
+        };
+        let head = String::from_utf8_lossy(&buf[..n]);
+        let lang = head
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix("WEBVTT "))
+            .unwrap_or("Subtitles");
+        tracks.push((lang.to_owned(), sub));
+    }
+    tracks
 }
 
 #[cfg(test)]
@@ -536,6 +746,97 @@ mod tests {
     use axum::{routing::get, Router};
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    #[tokio::test]
+    #[ignore = "requires ffmpeg and yt-dlp"]
+    async fn offline_round_trip() -> Result<()> {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&root).await?;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let base = format!("http://{}", listener.local_addr()?);
+        let server = Router::new().fallback_service(tower_http::services::ServeDir::new(&root));
+        let serving = tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
+        fs::write(
+            root.join("sub.srt"),
+            "1\n00:00:00,000 --> 00:00:01,900\nTest\n",
+        )
+        .await?;
+        let proxy = crate::proxy::ProxyState::start().await?;
+        for (kind, ext) in [("hls", "m3u8"), ("dash", "mpd")] {
+            let file = format!("test.{ext}");
+            let created = tokio::process::Command::new("ffmpeg")
+                .current_dir(&root)
+                .args([
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=320x180:rate=24",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "anullsrc",
+                    "-t",
+                    "2",
+                    "-c:a",
+                    "aac",
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-f",
+                    kind,
+                    &file,
+                ])
+                .status()
+                .await?;
+            assert!(created.success());
+            let stream = StreamInfo {
+                video_url: format!("{base}/{file}"),
+                subtitles: vec![ani_desk_core::providers::Subtitle {
+                    url: format!("{base}/sub.srt"),
+                    language: "en".into(),
+                }],
+                qualities: vec![],
+                headers: Default::default(),
+            };
+            let session = proxy.create_session(&stream).await?;
+            let output = root.join(format!("{kind}.mp4.part"));
+            let result = remux(&session.playback_url, &output, kind == "dash").await;
+            anyhow::ensure!(result.is_ok(), "{kind}: {result:?}");
+            let path = root.join(format!("{kind}.mp4"));
+            fs::rename(output, &path).await?;
+            save_captions(&Client::new(), &stream, &path).await;
+        }
+        serving.abort();
+        for kind in ["hls", "dash"] {
+            let path = root.join(format!("{kind}.mp4"));
+            let tracks = saved_captions(&path).await;
+            assert_eq!(tracks[0].0, "en");
+            let session = proxy.local(path, tracks).await?;
+            let decoded = tokio::process::Command::new("ffmpeg")
+                .args([
+                    "-v",
+                    "error",
+                    "-i",
+                    &session.playback_url,
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "0:a:0",
+                    "-frames:v",
+                    "5",
+                    "-f",
+                    "null",
+                    "-",
+                ])
+                .status()
+                .await?;
+            assert!(decoded.success());
+        }
+        fs::remove_dir_all(root).await?;
+        Ok(())
+    }
     #[test]
     fn selects_highest_bandwidth_hls_variant() {
         let base = Url::parse("https://cdn.example/master/index.m3u8").unwrap();

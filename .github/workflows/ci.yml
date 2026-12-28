@@ -38,6 +38,10 @@ jobs:
         with:
           cache-on-failure: false
       - run: npm ci
+      - name: Install media test tools
+        run: |
+          command -v ffmpeg || brew install ffmpeg
+          command -v yt-dlp || brew install yt-dlp
       - run: scripts/macos-ci.sh
       - name: Archive verified bundle
         run: ditto -c -k --keepParent --sequesterRsrc target/release/bundle/macos/ani-desk.app ani-desk-macOS-arm64.zip

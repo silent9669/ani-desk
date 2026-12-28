@@ -506,16 +506,16 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
           <div className="player-error-fallback">
             <span>{error}</span>
             <button disabled={!!pending} onClick={() => setRetry((n) => n + 1)}>Retry</button>
-            <button disabled={!!pending} onClick={() => {
+            {!context.offline && <button disabled={!!pending} onClick={() => {
               videoRef.current?.pause();
               void onSwitch(Math.floor(videoRef.current?.currentTime || resume.current))
                 .catch(() => setError("No other source could play this episode."));
-            }}>Switch source</button>
+            }}>Switch source</button>}
           </div>
         )}
         <div className="player-control-row">
           <div className="player-now-playing">
-            <span>{context.anime.provider}</span>
+            <span>{context.offline ? "Offline · " : ""}{context.anime.provider}</span>
             <strong>{context.anime.title}</strong>
             <small>{episodeLabel(context.episode.number, context.episode.title)}</small>
           </div>
@@ -624,4 +624,3 @@ export function formatTime(seconds: number) {
   }
   return `${minutes}:${String(secs).padStart(2, "0")}`;
 }
-

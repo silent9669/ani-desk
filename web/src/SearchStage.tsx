@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { AlertTriangle, ArrowLeft, Download, Film, Loader2, Play, Search, SlidersHorizontal, Star } from "lucide-react";
 import { animeKey } from "./api";
 import { EmptyPanel, IconButton, LOGO_SRC, plainDescription, showLogoFallback } from "./components";
@@ -283,7 +283,6 @@ export function SearchStage({
 
           </aside>
 
-          <AnimatePresence mode="wait">
             <motion.div
               className="search-preview"
               key={selectedCatalog?.catalogId ?? (selectedAnime ? animeKey(selectedAnime.provider, selectedAnime.id) : "empty")}
@@ -347,7 +346,6 @@ export function SearchStage({
                 <EmptyPanel title="ani-desk" />
               )}
             </motion.div>
-          </AnimatePresence>
         </div>
       )}
     </section>
