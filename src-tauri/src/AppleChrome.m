@@ -84,10 +84,10 @@ API_AVAILABLE(macos(26.0))
     if (!(self = [super init])) return nil;
     self.web = web;
     self.buttons = [NSMutableArray array];
-    NSArray *titles = @[@"Home", @"Browse", @"My List", @"Downloads", @"Search", @"Settings"];
-    NSArray *icons = @[@"house.fill",@"square.grid.2x2.fill",@"bookmark.fill",@"arrow.down.circle.fill",@"magnifyingglass",@"gearshape.fill"];
-    CGFloat widths[] = {94,105,102,133,46,46};
-    NSGlassEffectView *tabs = [self group:444];
+    NSArray *titles = @[@"Home", @"Browse", @"My List", @"Downloads", @"Manga", @"Sources", @"Search", @"Settings"];
+    NSArray *icons = @[@"house.fill",@"square.grid.2x2.fill",@"bookmark.fill",@"arrow.down.circle.fill",@"book.fill",@"square.stack.3d.up.fill",@"magnifyingglass",@"gearshape.fill"];
+    CGFloat widths[] = {84,94,92,122,90,100,46,46};
+    NSGlassEffectView *tabs = [self group:592];
     NSGlassEffectView *search = [self group:46];
     NSGlassEffectView *settings = [self group:46];
     self.groups = @[tabs, search, settings];
@@ -102,19 +102,19 @@ API_AVAILABLE(macos(26.0))
     self.selection.layer.backgroundColor = [NSColor colorWithWhite:1 alpha:0.20].CGColor;
     [tabs.contentView addSubview:self.selection];
     CGFloat x = 5;
-    for (NSInteger i = 0; i < 6; i++) {
-        NSButton *button = [NSButton buttonWithTitle:(i<4?titles[i]:@"") image:symbol(icons[i], i<4?14:17)
+    for (NSInteger i = 0; i < 8; i++) {
+        NSButton *button = [NSButton buttonWithTitle:(i<6?titles[i]:@"") image:symbol(icons[i], i<6?14:17)
             target:self action:@selector(activate:)];
         button.tag = i;
         button.bordered = NO;
         button.imageHugsTitle = YES;
-        button.imagePosition = i < 4 ? NSImageLeading : NSImageOnly;
+        button.imagePosition = i < 6 ? NSImageLeading : NSImageOnly;
         button.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
         button.contentTintColor = NSColor.whiteColor;
         button.toolTip = titles[i];
         [button setAccessibilityLabel:titles[i]];
-        button.frame = i<4 ? NSMakeRect(x,5,widths[i],36) : NSMakeRect(0,0,46,46);
-        [self.groups[i<4 ? 0 : i-3].contentView addSubview:button];
+        button.frame = i<6 ? NSMakeRect(x,5,widths[i],36) : NSMakeRect(0,0,46,46);
+        [self.groups[i<6 ? 0 : i-5].contentView addSubview:button];
         [self.buttons addObject:button];
         x += widths[i];
     }
@@ -124,7 +124,7 @@ API_AVAILABLE(macos(26.0))
 - (void)update:(NSInteger)index hidden:(BOOL)hidden downloads:(NSUInteger)downloads {
     for (NSView *group in self.groups) group.hidden = hidden;
     self.buttons[3].toolTip = [NSString stringWithFormat:@"Downloads (%lu)",(unsigned long)downloads];
-    self.selection.hidden = index >= 4 || index < 0;
+    self.selection.hidden = index >= 6 || index < 0;
     if (!self.selection.hidden) {
         NSRect frame = self.buttons[index].frame;
         if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion || hidden) {
@@ -139,7 +139,7 @@ API_AVAILABLE(macos(26.0))
     }
     for (NSButton *button in self.buttons) {
         [button setAccessibilityValue:button.tag == index ? @"Selected" : @""];
-        button.contentTintColor = button.tag == index && index >= 4 ? NSColor.systemBlueColor : NSColor.whiteColor;
+        button.contentTintColor = button.tag == index && index >= 6 ? NSColor.systemBlueColor : NSColor.whiteColor;
     }
 }
 @end

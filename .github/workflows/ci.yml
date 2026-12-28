@@ -41,6 +41,7 @@ jobs:
       - name: Install media test tools
         run: |
           command -v ffmpeg || brew install ffmpeg
+          command -v mpv || brew install mpv
           command -v yt-dlp || brew install yt-dlp
       - run: scripts/macos-ci.sh
       - name: Archive verified bundle

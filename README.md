@@ -6,11 +6,11 @@
 
 With the macOS 26 SDK or later, the Mac build uses AppKit Liquid Glass for the navigation controls on macOS 26 and later. The Mac app loads SF Symbols from the system at runtime. Older systems and the web client use the adaptive toolbar in `web/src/glass.css`. In Settings, choose Graphite, OLED Theatre or Device Contrast, adjust text size, or change the reading font.
 
-Use ⌘1–4 for Home, Browse, My List and Downloads, ⌘F to search, and ⌘, for Settings. Choose Watch options to see available sources before opening an episode. The toolbar hides during playback.
+Use ⌘1–6 for Home, Browse, My List, Downloads, Manga and Sources, ⌘F to search, and ⌘, for Settings. Choose Watch options to see available sources before opening an episode. The toolbar hides during playback.
 
 ## Local playback changes
 
-See [Source search and playback](docs/PLAYBACK.md) for the four new providers, source switching, mpv, configuration and verification commands. The package links below refer to upstream releases.
+See [Source search and playback](docs/PLAYBACK.md) for new providers, offline playback, caption translation, manga, custom feeds and verification commands. The package links below refer to upstream releases.
 
 ## Installation
 

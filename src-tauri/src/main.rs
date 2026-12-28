@@ -2,6 +2,7 @@
 
 mod captions;
 mod download;
+mod library;
 mod proxy;
 use ani_desk_core::availability::{
     self, language_group, language_label, normalize_title, AnimeDto, ProviderAvailabilityDto,
@@ -672,7 +673,11 @@ async fn download_episode(
         anime_id: request.anime_id,
         anime_title: request.anime_title,
         cover_url: request.cover_url,
-        episode_id: request.episode_id,
+        episode_id: if provider == "Direct" {
+            result.id.clone()
+        } else {
+            request.episode_id
+        },
         episode_number: request.episode_number,
         episode_title: request.episode_title,
         file_path: result.file_path.clone(),
@@ -1029,6 +1034,17 @@ async fn resolve_stream(
     provider: &str,
     episode_id: &str,
 ) -> Result<StreamInfo, Box<AppErrorDto>> {
+    if provider == "Direct" {
+        return library::direct(episode_id).await.map_err(|_| {
+            app_error_message(
+                "INVALID_STREAM",
+                "stream",
+                None,
+                "Use a public HTTPS video URL",
+                false,
+            )
+        });
+    }
     let provider_ref = state
         .providers
         .get_provider(provider)
@@ -1395,6 +1411,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             sync_toolbar,
+            library::read_feed,
             captions::translate_captions,
             list_sources,
             list_provider_health,

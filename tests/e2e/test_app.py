@@ -1295,3 +1295,75 @@ def test_t4_mac_vibrancy_playback_combo(mocked_page):
     # 4. Confirm transparent class styling handles vibrancy fallback
     has_macos_class = mocked_page.evaluate("document.documentElement.classList.contains('platform-macos')")
     assert has_macos_class is True
+
+def test_manga_cbz_import_restore_and_delete(mocked_page):
+    from io import BytesIO
+    from zipfile import ZipFile
+    from pathlib import Path
+    page = mocked_page
+    archive = BytesIO()
+    with ZipFile(archive, "w") as book:
+        for page_number in [10, 2]:
+            book.writestr(f"{page_number}.png", Path("src-tauri/icons/32x32.png").read_bytes())
+    page.get_by_role("button", name="Manga", exact=True).click()
+    page.locator(".import-file input").set_input_files({"name":"Test comic.cbz", "mimeType":"application/zip", "buffer":archive.getvalue()})
+    page.locator(".catalog-card").filter(has_text="Test comic").click()
+    page.get_by_role("button", name="Read now").click()
+    expect(page.locator(".reader-canvas img")).to_have_attribute("alt","Page 1")
+    page.get_by_role("button", name="Next page").click()
+    expect(page.locator(".reader-canvas img")).to_have_attribute("alt","Page 2")
+    page.reload()
+    page.get_by_role("button", name="Manga", exact=True).click()
+    page.locator(".catalog-card").filter(has_text="Test comic").click()
+    page.get_by_role("button", name="Read now").click()
+    expect(page.locator(".reader-canvas img")).to_have_attribute("alt","Page 2")
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Remove CBZ").click()
+    page.get_by_role("button", name="Delete this copy?").click()
+    expect(page.get_by_role("heading", name="Your manga library")).to_be_visible()
+
+def test_sources_custom_manga_and_video(mocked_page):
+    page = mocked_page
+    page.evaluate("""() => {
+        const invoke = window.__TAURI_INTERNALS__.invoke;
+        window.__TAURI_INTERNALS__.invoke = (cmd,args) => cmd === "read_feed" ? Promise.resolve(JSON.stringify({
+            books:[{title:"Example comic", chapters:[{title:"First chapter", pages:["1.jpg","2.jpg"]}]}],
+            videos:[{title:"Example film",url:"film.mp4"}]
+        })) : invoke(cmd,args);
+    }""")
+    page.get_by_role("button",name="Sources",exact=True).click()
+    page.get_by_label("Source URL").fill("https://example.org/library.json")
+    page.get_by_role("button",name="Add",exact=True).click()
+    expect(page.get_by_role("button",name="Example film",exact=True)).to_be_visible()
+    page.get_by_role("button",name="1 title in Manga").click()
+    expect(page.get_by_label("Manga source")).to_have_value("https://example.org/library.json")
+    page.locator(".catalog-card").filter(has_text="Example comic").click()
+    expect(page.get_by_role("button",name="First chapter")).to_be_visible()
+
+
+def test_caption_import_translate_and_restore(mocked_page):
+    page = mocked_page
+    page.evaluate("""() => {
+        const invoke = window.__TAURI_INTERNALS__.invoke;
+        window.__TAURI_INTERNALS__.invoke = (cmd, args) => cmd === 'translate_captions'
+            ? Promise.resolve(args.lines.map(line => line === 'Hello' ? 'Xin chào' : line))
+            : invoke(cmd, args);
+    }""")
+    page.locator(".app-navigation-items button[aria-label=Search]").click()
+    page.locator(".search-input-shell input").fill("Naruto")
+    page.locator(".search-result").first.click()
+    page.locator(".detail-actions button.primary").click()
+    page.locator(".episode-list-row").first.click()
+    page.get_by_role("button", name="Subtitles and translation").click()
+    page.locator(".cc-add input").set_input_files({
+        "name": "test.srt", "mimeType": "application/x-subrip",
+        "buffer": b"1\n00:00:00,000 --> 00:04:00,000\nHello\n\n"
+    })
+    page.get_by_role("button", name="Translate captions").click()
+    expect(page.locator(".cc-panel [role=status]")).to_contain_text("1 cue")
+    cue = """() => Array.from(document.querySelector('video').textTracks)
+        .find(track => track.label === 'test.srt').cues[0].text"""
+    assert page.evaluate(cue) == "Hello\nXin chào"
+    page.get_by_role("button", name="Stop translation").click()
+    expect(page.get_by_role("button", name="Translate captions")).to_be_visible()
+    assert page.evaluate(cue) == "Hello"

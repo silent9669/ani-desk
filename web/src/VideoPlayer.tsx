@@ -300,6 +300,7 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
     const now = Date.now();
     if (!force && now - savingAtRef.current < 5000) return;
     savingAtRef.current = now;
+    if(context.anime.provider==="Direct")return;
     await api.saveProgress({
       animeId: animeKey(context.anime.provider, context.anime.id),
       catalogId: context.anime.catalogId ?? null,
@@ -434,7 +435,7 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
           />
         ))}
       </video>
-      <Captions video={videoRef} offline={!!context.offline} initial={initialTrack} open={ccOpen} close={()=>setCcOpen(false)} />
+      <Captions controlsVisible={ccOpen || showControls} video={videoRef} offline={!!context.offline} initial={initialTrack} open={ccOpen} close={()=>setCcOpen(false)} />
 
       {(pending || (buffering && !error)) && (
         <div className="playback-status" role="status"><Loader2 className="spin" size={18} />{pending || "Buffering…"}</div>
@@ -499,7 +500,7 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
           <div className="player-error-fallback">
             <span>{error}</span>
             <button disabled={!!pending} onClick={() => setRetry((n) => n + 1)}>Retry</button>
-            {!context.offline && <button disabled={!!pending} onClick={() => {
+            {!context.offline && context.anime.provider!=="Direct" && <button disabled={!!pending} onClick={() => {
               videoRef.current?.pause();
               void onSwitch(Math.floor(videoRef.current?.currentTime || resume.current))
                 .catch(() => setError("No other source could play this episode."));

@@ -1,10 +1,12 @@
+import { MangaLibrary, SourceList } from "./Library";
+import type { Video } from "./feeds";
 import { invoke } from "@tauri-apps/api/core";
 import { EmptyPanel, IconButton, LOGO_SRC, plainDescription, showLogoFallback } from "./components";
 import { SearchStage } from "./SearchStage";
 import { VideoPlayer, formatTime } from "./VideoPlayer";
 import { sourcesForGroup, supports, resolveEpisode, type Group } from "./sources";
 import {
-  ArrowLeft,
+  ArrowLeft, BookOpen, Layers,
   AlertTriangle,
   Check,
   ChevronLeft,
@@ -70,8 +72,8 @@ const THEME_STORAGE_KEY = "ani-desk:theme";
 const APP_SCALE_STORAGE_KEY = "ani-desk:scale";
 const APP_FONT_STORAGE_KEY = "ani-desk:font";
 const EPISODE_RANGE_SIZE = 50;
-type Route = "home" | "my-list" | "continue" | "downloads" | "admin" | "search" | "detail" | "catalog" | "settings";
-const toolbarRoutes: Route[] = ["home", "catalog", "my-list", "downloads", "search", "settings"];
+type Route = "home" | "my-list" | "continue" | "downloads" | "admin" | "search" | "detail" | "catalog" | "settings" | "manga" | "sources";
+const toolbarRoutes: Route[] = ["home", "catalog", "my-list", "downloads", "manga", "sources", "search", "settings"];
 type AppTheme = "obsidian" | "oled" | "system";
 type AppScale = "compact" | "comfortable" | "large";
 type AppFont = "manrope" | "noto" | "system";
@@ -115,6 +117,7 @@ function App() {
   const [loadingEpisodes, setLoadingEpisodes] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
   const [route, setRoute] = useState<Route>("home");
+  const [mangaFeed, setMangaFeed] = useState<string>();
   const [routeStack, setRouteStack] = useState<Route[]>([]);
   const detailCacheRef = useRef<Record<string, Partial<Anime>>>({});
   const availabilityCacheRef = useRef(new Map<string, { expiresAt: number; items: ProviderAvailability[] }>());
@@ -327,10 +330,11 @@ function App() {
     }
   }
 
-  function navigate(nextRoute: Route) {
+  function navigate(nextRoute: Route, feed?: string) {
     if (nextRoute === route) return;
     if (route === "detail") cancelPlayback();
     setRouteStack((stack) => [...stack, route]);
+    if (nextRoute === "manga") setMangaFeed(feed);
     setRoute(nextRoute);
     setError(null);
   }
@@ -827,6 +831,21 @@ function App() {
     }
   }
 
+  async function openLibraryVideo(video:Video,save:boolean){
+    const anime: Anime = {provider:"Direct", id:crypto.randomUUID(),title:video.title,language:"Original",coverUrl:video.cover||"",isFavorite:false};
+    const episode:Episode = {id:video.url,number:1};
+    if(save){navigate("downloads"); await downloadEpisode(anime,episode);return}
+    const job=++playbackGeneration.current;
+    try{
+      setPending("Opening video…");
+      const playback:PlayerContext["playback"]=isTauriRuntime()
+        ? await api.preparePlayback("Direct",video.url)
+        : {playbackUrl:video.url,originalUrl:video.url,sessionId:crypto.randomUUID(),streamKind:"native",subtitles:[],qualities:[],canFallbackToMpv:false};
+      if(job===playbackGeneration.current)setPlayer({anime,episode,episodes:[episode],startTime:0,playback});
+    }catch(err){if(job===playbackGeneration.current)setError(toAppError(err,"playback"))}
+    finally{if(job===playbackGeneration.current)setPending(null)}
+  }
+
   async function openDownloadedFile(id: string) {
     try {
       const item = downloads.find(entry => entry.id === id);
@@ -894,7 +913,7 @@ function App() {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
       const key = event.key.toLowerCase();
       const next = key === "f" ? "search" : key === "," ? "settings" :
-        /^[1-4]$/.test(key) ? toolbarRoutes[Number(key)-1] : undefined;
+        /^[1-6]$/.test(key) ? toolbarRoutes[Number(key)-1] : undefined;
       if (!next || (session?.hosted && next === "downloads")) return;
       event.preventDefault();
       openRoute(next);
@@ -962,6 +981,13 @@ function App() {
           </div>
         )}
 
+        {route==="manga" && <MangaLibrary initialSource={mangaFeed} onSources={()=>navigate("sources")}/>}
+        {route==="sources" && <SourceList sources={sources} onManga={feed=>navigate("manga",feed)}
+          onVideo={(video,save)=>void openLibraryVideo(video,save)}
+          onSearch={source=>{
+            setLanguageGroup(source.languageGroup==="vietnamese"?"vietnamese":"english");
+            setCatalogSelection(null);setQuery("");selectSource(source);setAllSources(false);navigate("search");
+          }}/>}
         {route === "continue" && (
           <HistoryPage
             key="continue"
@@ -1122,6 +1148,8 @@ function AppNavigation({
     { route: "catalog", label: "Browse", icon: <LayoutGrid size={17} /> },
     { route: "my-list", label: "My List", icon: <Bookmark size={17} /> },
     ...(!hosted ? [{ route: "downloads" as Route, label: "Downloads", icon: <Download size={17} />, badge: downloadCount }] : []),
+    { route:"manga",label:"Manga",icon:<BookOpen size={17}/> },
+    { route:"sources",label:"Sources",icon:<Layers size={17}/> },
     { route: "search", label: "Search", icon: <Search size={19} /> },
     { route: "settings", label: "Settings", icon: <Settings2 size={19} /> },
   ];
