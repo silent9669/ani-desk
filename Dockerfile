@@ -7,9 +7,9 @@ COPY tokens.css ./tokens.css
 COPY scripts ./scripts
 RUN npm run build
 
-FROM rust:1.88-bookworm AS server-build
+FROM rust:1.100-bookworm AS server-build
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends pkg-config libssl-dev \
+    && apt-get install -y --no-install-recommends pkg-config libssl-dev cmake \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./

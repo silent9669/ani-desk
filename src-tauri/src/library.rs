@@ -23,7 +23,7 @@ fn public(ip: IpAddr) -> bool {
         ),
     }
 }
-async fn endpoint(raw: &str) -> Result<(Url, reader_http::Client)> {
+async fn endpoint(raw: &str) -> Result<(Url, reqwest::Client)> {
     let url = Url::parse(raw)?;
     ensure!(
         url.scheme() == "https"
@@ -38,11 +38,10 @@ async fn endpoint(raw: &str) -> Result<(Url, reader_http::Client)> {
         .filter(|s| public(s.ip()))
         .collect::<Vec<_>>();
     ensure!(!addresses.is_empty(), "No public address for this host");
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let client = reader_http::Client::builder()
+    let client = reqwest::Client::builder()
         .user_agent("ani-desk/1.0 (desktop reader)")
         .timeout(std::time::Duration::from_secs(18))
-        .redirect(reader_http::redirect::Policy::none())
+        .redirect(reqwest::redirect::Policy::none())
         .resolve_to_addrs(host, &addresses)
         .build()?;
     Ok((url, client))
@@ -56,7 +55,7 @@ pub async fn direct(raw: &str) -> Result<StreamInfo> {
         headers: Default::default(),
     })
 }
-async fn reader_bytes(response: &mut reader_http::Response) -> Result<Vec<u8>> {
+async fn reader_bytes(response: &mut reqwest::Response) -> Result<Vec<u8>> {
     let mut data = Vec::new();
     while let Some(chunk) = response.chunk().await? {
         ensure!(
