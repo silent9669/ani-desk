@@ -17,6 +17,8 @@ codesign --verify --deep --strict --verbose=2 "$app"
 plutil -lint "$app/Contents/Info.plist"
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+# Interactive language packs are user-managed. Compile the standalone probe on CI.
+swiftc src-tauri/src/Captions.swift tests/translation/main.swift -o "${CARGO_TARGET_DIR:-target}/translation-probe"
 node --test tests/*.test.mjs
 cargo test -p ani-desk --locked offline_round_trip -- --ignored
 cargo test -p ani-desk --locked decodes_synthetic_hls_frames -- --ignored

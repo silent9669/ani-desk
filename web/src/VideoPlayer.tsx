@@ -1,3 +1,4 @@
+import { Captions } from "./Captions";
 import type Hls from "hls.js";
 import type { MediaPlayerClass, Representation } from "dashjs";
 import { ArrowLeft, Maximize2, Pause, PictureInPicture2, Play, SkipBack, SkipForward, Volume2, VolumeX, Loader2 } from "lucide-react";
@@ -38,7 +39,7 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
   const subtitleTracks = context.playback.subtitles.filter((item) => item.url);
   const preferred = subtitleTracks.findIndex((track) => languageCode(track.language) === (language === "vietnamese" ? "vi" : "en"));
   const initialTrack = preferred >= 0 ? preferred : subtitleTracks.length ? 0 : -1;
-  const [subtitle, setSubtitle] = useState(initialTrack < 0 ? "off" : String(initialTrack));
+  const [ccOpen,setCcOpen]=useState(false);
   const [mpvBusy, setMpvBusy] = useState(false);
   const [retry, setRetry] = useState(0);
   const resume = useRef(context.startTime);
@@ -361,15 +362,6 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
     video.muted = !video.muted;
   }
 
-  function changeSubtitle(value: string) {
-    setSubtitle(value);
-    const tracks = videoRef.current?.textTracks;
-    if (!tracks) return;
-    for (let index = 0; index < tracks.length; index += 1) {
-      tracks[index].mode = value === String(index) ? "showing" : "disabled";
-    }
-  }
-
   async function toggleFullscreen() {
     const root = videoRef.current?.parentElement;
     if (!root) return;
@@ -413,7 +405,7 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
 
   return (
     <motion.div
-      className={showControls || error || pending ? "player-overlay controls-visible" : "player-overlay"}
+      className={ccOpen || showControls || error || pending ? "player-overlay controls-visible" : "player-overlay"}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -442,6 +434,7 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
           />
         ))}
       </video>
+      <Captions video={videoRef} offline={!!context.offline} initial={initialTrack} open={ccOpen} close={()=>setCcOpen(false)} />
 
       {(pending || (buffering && !error)) && (
         <div className="playback-status" role="status"><Loader2 className="spin" size={18} />{pending || "Buffering…"}</div>
@@ -531,15 +524,7 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
               {levels.map((level) => <option value={String(level.index)} key={level.index}>{level.label}</option>)}
             </select>
             </label>
-            {subtitleTracks.length > 0 && (
-              <label title="Subtitles">
-                <span>Subtitles</span>
-                <select value={subtitle} onChange={(event) => changeSubtitle(event.target.value)}>
-                  <option value="off">Off</option>
-                  {subtitleTracks.map((track, index) => <option value={String(index)} key={track.url}>{track.language}</option>)}
-                </select>
-              </label>
-            )}
+            <button aria-label="Subtitles and translation" aria-expanded={ccOpen} onClick={()=>setCcOpen(!ccOpen)}>CC</button>
           </div>
         </div>
         <div className="player-timeline">

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod captions;
 mod download;
 mod proxy;
 use ani_desk_core::availability::{
@@ -1394,6 +1395,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             sync_toolbar,
+            captions::translate_captions,
             list_sources,
             list_provider_health,
             retry_provider_health,

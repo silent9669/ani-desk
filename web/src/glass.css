@@ -322,3 +322,17 @@
   .home-feature-copy .home-feature-description { max-width: calc(100vw - var(--edge) * 2); }
 }
 .update-prompt, .error-notice { top: calc(var(--chrome) + 10px); z-index: 401; }
+.cc-panel { position:absolute; z-index:15; right:24px; bottom:104px; width:min(340px,calc(100vw - 48px)); display:grid; gap:12px; max-height:calc(100dvh - 164px); overflow:auto; padding:19px; border-radius:24px; background:var(--color-glass-strong); box-shadow:var(--rim); backdrop-filter:var(--glass-blur); color:white; }
+.cc-panel header,.cc-panel fieldset div,.cc-panel label { display:flex; gap:8px; align-items:center; justify-content:space-between; }
+.cc-panel header strong { font-size:1.25rem; }
+.cc-panel fieldset { display:grid; gap:10px; margin:0; padding:0; border:none; min-width:0; }
+.cc-panel button,.cc-panel select,.cc-panel input[type=url],.cc-add { background:#ffffff18; padding:9px 12px; border:0; color:inherit; border-radius:13px; min-width:0; font-size:.9rem; }
+.cc-panel select { width:100%; }
+.cc-panel header button { display:grid; border-radius:50%; padding:7px; }
+.cc-panel label { justify-content:start; font-size:.9rem; }
+.cc-add { position:relative; overflow:hidden; }
+.cc-add input { position:absolute; inset:0; opacity:0; cursor:pointer; }
+.cc-add:focus-within { outline:2px solid var(--color-focus); }
+.cc-panel small { color:#ddd; line-height:1.4; }
+.cc-panel .cc-start { background:white; color:black; font-weight:600; border-radius:24px; }
+.player-utility-pill button[aria-expanded=true] { color:var(--color-accent); }
