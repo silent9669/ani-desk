@@ -1,11 +1,11 @@
 name: CI
 
 on:
-  workflow_dispatch:
-  push:
-    branches: [master]
   pull_request:
     branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,6 +17,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  NODE_VERSION: "24"
 
 jobs:
   mac-native:
@@ -24,12 +25,12 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 55
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -38,19 +39,40 @@ jobs:
         with:
           cache-on-failure: false
       - run: npm ci
-      - name: Install media test tools
+      - name: Install media tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
-          command -v ffmpeg || brew install ffmpeg
-          command -v mpv || brew install mpv
-          command -v yt-dlp || brew install yt-dlp
-      - run: scripts/macos-ci.sh
-      - name: Archive verified bundle
-        run: ditto -c -k --keepParent --sequesterRsrc target/release/bundle/macos/ani-desk.app ani-desk-macOS-arm64.zip
+          for tool in ffmpeg yt-dlp mpv; do
+            command -v "$tool" || brew install "$tool"
+          done
+      - name: Check SDK, toolchain, icons and version
+        run: scripts/macos-ci.sh preflight
+      - name: Build Apple Silicon app
+        run: scripts/macos-ci.sh build
+      - name: Verify architecture, signature and bundle metadata
+        run: scripts/macos-ci.sh verify
+      - name: Launch with an isolated profile and check the media listener
+        run: scripts/macos-ci.sh launch
+      - name: Run Clippy and unit tests, then compile the translation probe
+        run: scripts/macos-ci.sh test
+      - name: Decode synthetic streams and replay downloads offline
+        run: scripts/macos-ci.sh media
+      - name: Package the verified app and check the extracted copy
+        run: |
+          ditto -c -k --keepParent --sequesterRsrc target/release/bundle/macos/ani-desk.app ani-desk-macOS-arm64.zip
+          ditto -x -k ani-desk-macOS-arm64.zip "$RUNNER_TEMP/unpacked"
+          codesign --verify --deep --strict "$RUNNER_TEMP/unpacked/ani-desk.app"
+          shasum -a 256 ani-desk-macOS-arm64.zip > ani-desk-macOS-arm64.zip.sha256
+          cat ani-desk-macOS-arm64.zip.sha256 >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v6
         with:
           name: ani-desk-macOS-arm64
-          path: ani-desk-macOS-arm64.zip
+          path: |
+            ani-desk-macOS-arm64.zip
+            ani-desk-macOS-arm64.zip.sha256
           if-no-files-found: error
+          compression-level: 0
           retention-days: 7
 
   quality:
@@ -61,60 +83,33 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-
-      - name: Cache Cargo downloads
-        uses: actions/cache@v6
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-
-
+          shared-key: linux-server
       - run: npm ci
-
-      - name: Validate assets and release metadata
+      - name: Validate metadata, icons, README screenshots and frontend logic
         run: |
           npm run check:icons
           npm run check:release-version -- "v$(node -p "require('./package.json').version")"
-
-      - name: Build responsive web client
+          node --test tests/*.test.mjs
+      - name: Type-check and bundle the web client
         run: npm run build
-
-      - name: Validate homelab deployment assets
-        env:
-          ANI_DESK_ENV_FILE: .env.example
+      - name: Check Rust formatting and lint shared code
         run: |
-          bash -n deploy/homelab/bootstrap-host.sh
-          bash -n deploy/homelab/namecheap-ddns.sh
-          bash -n deploy/homelab/pull-deploy.sh
-          docker compose \
-            --env-file deploy/homelab/.env.example \
-            --file deploy/homelab/compose.yml \
-            config --quiet
-
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
-      - name: Lint web server and shared core
-        run: cargo clippy -p ani-desk-core -p ani-desk-server --all-targets -- -D warnings
-
-      - name: Run web server and shared-core tests
-        run: cargo test -p ani-desk-core -p ani-desk-server
-
-      - name: Smoke-test hosted authentication and My List
+          cargo fmt --all -- --check
+          cargo clippy --locked -p ani-desk-core -p ani-desk-server --all-targets -- -D warnings
+      - name: Test provider parsing and the hosted API
+        run: cargo test --locked -p ani-desk-core -p ani-desk-server
+      - name: Smoke-test hosted authentication, permissions and My List
         run: |
-          cargo build -p ani-desk-server
+          cargo build --locked -p ani-desk-server
           scripts/smoke-web-server.sh
 
   browser-e2e:
@@ -127,25 +122,28 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: tests/e2e/requirements.txt
-      - name: Cache Chromium
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('tests/e2e/requirements.txt') }}
-      - name: Install browser test dependencies
+      - name: Install test dependencies and matching Chromium
         run: |
           npm ci
           python -m pip install -r tests/e2e/requirements.txt
           python -m playwright install --with-deps chromium
-      - name: Run UI behavior and responsive tests
-        run: pytest tests/e2e/test_app.py -q
+      - name: Exercise desktop, mobile, player and reader
+        run: pytest tests/e2e/test_app.py -q --screenshot=only-on-failure --tracing=retain-on-failure --output=test-results --junitxml=test-results/browser.xml
+      - name: Save browser diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: browser-failure-${{ github.run_attempt }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 5
 
   web-container:
     name: Railway container
@@ -155,8 +153,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Validate deployment scripts and private Compose configuration
+        env:
+          ANI_DESK_ENV_FILE: .env.example
+        run: |
+          for script in deploy/homelab/*.sh; do bash -n "$script"; done
+          docker compose --env-file deploy/homelab/.env.example -f deploy/homelab/compose.yml config --quiet
       - name: Build production web image
         run: docker build --tag ani-desk-web:ci .
+      - name: Verify the runtime contains the web client and server
+        run: docker run --rm --network none --entrypoint sh ani-desk-web:ci -ec 'test -s /app/web/dist/index.html && test -x /usr/local/bin/ani-desk-server'
 
   audit:
     name: Dependency audit
@@ -168,13 +174,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
-      - run: npm ci
-      - name: Frontend audit
+      - name: Audit locked npm packages
         run: npm audit --audit-level=high
-      - name: Install cargo-audit
-        uses: taiki-e/install-action@cargo-audit
-      - name: Rust audit
+      - uses: taiki-e/install-action@cargo-audit
+      - name: Audit locked Rust crates
         run: cargo audit
