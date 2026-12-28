@@ -136,7 +136,11 @@ export function SearchStage({
             <button className={languageGroup === "vietnamese" ? "active" : ""} onClick={() => onLanguageChange("vietnamese")}>Vietnamese</button>
           </div>
           <div className="availability-strip" aria-label="Available providers">
-            <button className={allSources && !selectedCatalog ? "provider-chip active" : "provider-chip"} onClick={() => onProviderSourceSelect(null)}><strong>All sources</strong></button>
+            {languageSources.length ? (
+              <button className={allSources && !selectedCatalog ? "provider-chip active" : "provider-chip"} onClick={() => onProviderSourceSelect(null)}><strong>All sources</strong></button>
+            ) : (
+              <span className="source-empty" role="status">No providers enabled for this language. Catalog search is available.</span>
+            )}
             {languageSources.map((source) => {
               const option = availability.find((item) => item.provider === source.name);
               const hasDirectResult = providerResults.some((anime) => anime.provider === source.name);

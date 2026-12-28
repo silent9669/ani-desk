@@ -735,7 +735,6 @@ def test_t1_platform_unsupported_browser(mocked_page):
 # --- TIER 2 TESTS (30 Tests) ---
 
 # Dashboard Edge Cases (5 tests)
-@pytest.mark.xfail(reason="Depends on live provider availability in CI", strict=False)
 def test_t2_dashboard_no_providers(mocked_page):
     # Setup state to simulate empty sources
     mocked_page.evaluate("""() => {
@@ -749,6 +748,7 @@ def test_t2_dashboard_no_providers(mocked_page):
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result", timeout=60000)
     expect(mocked_page.locator(".availability-strip .provider-chip")).to_have_count(0)
+    expect(mocked_page.locator(".availability-strip [role=status]")).to_contain_text("No providers enabled")
     expect(mocked_page.locator(".language-switch")).to_be_visible()
 
 def test_t2_dashboard_empty_continue_watching(mocked_page):
