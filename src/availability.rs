@@ -144,10 +144,26 @@ pub fn language_groups(provider: &dyn AnimeProvider) -> Vec<String> {
         .collect()
 }
 
-pub async fn check_health(provider: &dyn AnimeProvider) -> anyhow::Result<()> {
-    timeout(Duration::from_secs(10), provider.health_check())
-        .await
-        .map_err(|_| anyhow::anyhow!("Health check timed out"))?
+#[derive(Debug, PartialEq, Eq)]
+pub enum ProbeStatus {
+    Healthy,
+    TimedOut,
+}
+
+// A full search → episode → stream check can exceed the background budget
+// even when individual searches work. Keep these providers selectable.
+async fn probe_with_budget(
+    budget: Duration,
+    check: impl std::future::Future<Output = anyhow::Result<()>>,
+) -> anyhow::Result<ProbeStatus> {
+    match timeout(budget, check).await {
+        Ok(result) => result.map(|()| ProbeStatus::Healthy),
+        Err(_) => Ok(ProbeStatus::TimedOut),
+    }
+}
+
+pub async fn check_health(provider: &dyn AnimeProvider) -> anyhow::Result<ProbeStatus> {
+    probe_with_budget(Duration::from_secs(10), provider.health_check()).await
 }
 
 /// Automatic switching requires a reliable identity. A search hit for a
@@ -264,6 +280,26 @@ pub async fn resolve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn slow_probes_do_not_disable_search() {
+        let budget = Duration::from_millis(1);
+        assert_eq!(
+            probe_with_budget(budget, std::future::pending())
+                .await
+                .unwrap(),
+            ProbeStatus::TimedOut
+        );
+        assert_eq!(
+            probe_with_budget(budget, async { Ok(()) }).await.unwrap(),
+            ProbeStatus::Healthy
+        );
+        assert!(
+            probe_with_budget(budget, async { anyhow::bail!("unavailable") })
+                .await
+                .is_err()
+        );
+    }
+
     #[test]
     fn rejects_sequels_and_mismatched_ids() {
         let mut anime = Anime::new("test", Language::English, "abc", "One Piece Film Red");

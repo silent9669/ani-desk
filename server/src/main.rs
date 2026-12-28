@@ -663,7 +663,14 @@ async fn check_provider_health(
         tasks.spawn(async move {
             let result = availability::check_health(provider.as_ref()).await;
             match result {
-                Ok(()) => source_dto(provider.as_ref(), "healthy", None),
+                Ok(availability::ProbeStatus::Healthy) => {
+                    source_dto(provider.as_ref(), "healthy", None)
+                }
+                Ok(availability::ProbeStatus::TimedOut) => source_dto(
+                    provider.as_ref(),
+                    "degraded",
+                    Some("NETWORK_TIMEOUT".into()),
+                ),
                 Err(error) => source_dto(
                     provider.as_ref(),
                     "unavailable",

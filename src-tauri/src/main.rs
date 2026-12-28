@@ -1314,7 +1314,10 @@ async fn refresh_provider_health(
             let capabilities = provider.capabilities();
             let result = availability::check_health(provider.as_ref()).await;
             let (status, failure_code) = match result {
-                Ok(()) => ("healthy".to_string(), None),
+                Ok(availability::ProbeStatus::Healthy) => ("healthy".to_string(), None),
+                Ok(availability::ProbeStatus::TimedOut) => {
+                    ("degraded".to_string(), Some("NETWORK_TIMEOUT".to_string()))
+                }
                 Err(error) => {
                     let classified = provider_error("health", &name, error);
                     ("unavailable".to_string(), Some(classified.code))

@@ -165,6 +165,7 @@ impl AnimeProvider for OphimProvider {
             .send()
             .await
             .context("Failed to search OPhim")?
+            .error_for_status()?
             .json()
             .await
             .context("Failed to parse OPhim search response")?;
