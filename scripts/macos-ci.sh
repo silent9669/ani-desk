@@ -12,7 +12,7 @@ npm run check:release-version -- "v$(node -p "require('./package.json').version"
 npm run tauri -- build --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
 app="${CARGO_TARGET_DIR:-target}/release/bundle/macos/ani-desk.app"
 test -x "$app/Contents/MacOS/ani-desk"
-lipo -verify_arch arm64 "$app/Contents/MacOS/ani-desk"
+lipo "$app/Contents/MacOS/ani-desk" -verify_arch arm64
 codesign --verify --deep --strict --verbose=2 "$app"
 plutil -lint "$app/Contents/Info.plist"
 cargo clippy --workspace --all-targets --locked -- -D warnings
