@@ -87,6 +87,7 @@ export async function getChapters(id: string, lang: string, offset: number) {
     const c = item.attributes;
     if (!c.pages || c.externalUrl) continue;
     chapters.push({
+      offset,
       dex: item.id,
       title:
         [

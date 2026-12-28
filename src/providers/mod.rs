@@ -3,6 +3,7 @@ pub mod animegg;
 pub mod animehay;
 pub mod animevietsub;
 pub mod anizone;
+pub mod commons;
 pub mod hianime;
 pub mod kkphim;
 pub mod miruro;
@@ -244,6 +245,9 @@ impl ProviderRegistry {
         }
         if config.sources.blender {
             providers.push(Arc::new(peertube::PeerTube::blender()));
+        }
+        if config.sources.commons {
+            providers.push(Arc::new(commons::Commons::default()));
         }
         Self { providers }
     }

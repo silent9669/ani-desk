@@ -1,8 +1,15 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { FilePlus2, X } from "lucide-react";
-import { asVtt, cueBatch, translationEndpoint } from "./caption-tools";
+import {
+  asVtt,
+  bestTrack,
+  cueBatch,
+  languageCode,
+  translationEndpoint,
+} from "./caption-tools";
 import { isNativeRuntime } from "./api";
+import { readSetting, saveSetting } from "./shelf";
 
 const languages: Record<string, string> = {
   vi: "Tiếng Việt",
@@ -61,14 +68,14 @@ async function translate(
 export function Captions({
   video,
   offline,
-  initial,
+  preferred,
   controlsVisible,
   open,
   close,
 }: {
   video: RefObject<HTMLVideoElement>;
   offline: boolean;
-  initial: number;
+  preferred: "en" | "vi";
   controlsVisible: boolean;
   open: boolean;
   close: () => void;
@@ -77,18 +84,25 @@ export function Captions({
   const [selected, setSelected] = useState<TextTrack | null>(null);
   const [from, setFrom] = useState("en");
   const [to, setTo] = useState("vi");
-  const [server, setServer] = useState(!isNativeRuntime());
+  const apple = isNativeRuntime() && navigator.userAgent.includes("Mac");
+  const [server, setServer] = useState(!apple);
   const [endpoint, setEndpoint] = useState("http://127.0.0.1:5000/translate");
-  const [dual, setDual] = useState(true);
+  const [auto, setAuto] = useState(() => {
+    const target = readSetting<string>("autoCaptions", "");
+    return apple && ["vi", "en"].includes(target) ? target : "";
+  });
+  const [dual, setDual] = useState(() => readSetting("dualCaptions", true));
+  const manual = useRef(false);
   const [config, setConfig] = useState<Config | null>(null);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   function choose(track: TextTrack | null) {
+    manual.current = true;
     setConfig(null);
     setError("");
     setStatus("");
     setSelected(track);
-    const code = track?.language.toLowerCase().split("-")[0] || "";
+    const code = track ? languageCode(track.language || track.label) : "";
     if (code in languages) {
       setFrom(code);
       if (to === code) setTo(code === "vi" ? "en" : "vi");
@@ -101,17 +115,44 @@ export function Captions({
         (t) => t.kind === "subtitles" || t.kind === "captions",
       );
       setTracks(next);
-      setSelected((prior) => (prior && next.includes(prior) ? prior : null));
+      setSelected((prior) => {
+        if (prior && !next.includes(prior)) {
+          manual.current = false;
+          return null;
+        }
+        return prior;
+      });
     };
     sync();
-    if (initial >= 0) choose(node.textTracks[initial] ?? null);
+
     node.textTracks.addEventListener("addtrack", sync);
     node.textTracks.addEventListener("removetrack", sync);
     return () => {
       node.textTracks.removeEventListener("addtrack", sync);
       node.textTracks.removeEventListener("removetrack", sync);
     };
-  }, [video, initial]);
+  }, [video]);
+  useEffect(() => {
+    if (manual.current) return;
+    const target = auto || preferred;
+    const track = bestTrack(tracks, target);
+    const code = track ? languageCode(track.language || track.label) : "und";
+    const translateNow =
+      !!auto &&
+      code !== target &&
+      Object.prototype.hasOwnProperty.call(languages, code);
+    setSelected(track);
+    setFrom(code in languages ? code : "en");
+    setTo(code === target ? (code === "vi" ? "en" : "vi") : target);
+    setError("");
+    setStatus(translateNow ? "Waiting for captions…" : "");
+    setConfig(
+      translateNow
+        ? { source: code, target, endpoint: "", bilingual: dual }
+        : null,
+    );
+    if (translateNow) setServer(false);
+  }, [tracks, auto, preferred, dual]);
   useEffect(() => {
     for (const track of tracks)
       track.mode = track === selected ? "showing" : "disabled";
@@ -139,7 +180,9 @@ export function Captions({
     selected.addEventListener("cuechange", lift);
     return () => {
       selected.removeEventListener("cuechange", lift);
-      moved.forEach((cue) => { cue.line = "auto"; });
+      moved.forEach((cue) => {
+        cue.line = "auto";
+      });
     };
   }, [selected, controlsVisible, video]);
 
@@ -169,9 +212,14 @@ export function Captions({
           const plain = output[i].replace(/&/g, "&amp;").replace(/</g, "&lt;");
           cue.text = config.bilingual ? cue.text + "\n" + plain : plain;
         });
-        setStatus(originals.size === 1 ? "1 cue translated" : originals.size + " cues translated");
+        setStatus(
+          originals.size === 1
+            ? "1 cue translated"
+            : originals.size + " cues translated",
+        );
       } catch (e) {
         if (!abort.signal.aborted) {
+          manual.current = true;
           setError(String(e));
           setConfig(null);
           setStatus("");
@@ -202,7 +250,9 @@ export function Captions({
       const track = document.createElement("track");
       track.kind = "subtitles";
       track.label = file.name;
-      track.srclang = from;
+      const suffix = file.name.split(".").slice(-2)[0] || "";
+      const detected = languageCode(suffix);
+      track.srclang = detected in languages ? detected : from;
       track.onload = () => URL.revokeObjectURL(url);
       track.onerror = () => {
         URL.revokeObjectURL(url);
@@ -211,12 +261,18 @@ export function Captions({
       };
       track.src = url;
       video.current?.appendChild(track);
-      choose(track.track);
+      if (auto) manual.current = false;
+      else choose(track.track);
     } catch (e) {
       setError(String(e));
     }
   }
-  if (!open) return null;
+  if (!open)
+    return error ? (
+      <button className="cc-warning" onClick={() => setError("")} title={error}>
+        Captions · {error}
+      </button>
+    ) : null;
   const options = Object.entries(languages).map(([code, name]) => (
     <option key={code} value={code}>
       {name}
@@ -237,6 +293,30 @@ export function Captions({
           <X size={17} />
         </button>
       </header>
+      {apple && (
+        <label className="cc-auto">
+          <span>Auto-translate</span>
+          <select
+            aria-label="Auto-translate"
+            value={auto}
+            onChange={(e) => {
+              manual.current = false;
+              setAuto(e.target.value);
+              saveSetting("autoCaptions", e.target.value);
+            }}
+          >
+            <option value="">Off</option>
+            <option value="vi">Tiếng Việt</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+      )}
+      {auto && (
+        <small>
+          Uses an existing {languages[auto]} track first, then Apple Translation
+          on this Mac.
+        </small>
+      )}
       <select
         aria-label="Caption track"
         value={selected ? tracks.indexOf(selected) : -1}
@@ -286,9 +366,7 @@ export function Captions({
           value={server ? "server" : "apple"}
           onChange={(e) => setServer(e.target.value === "server")}
         >
-          {isNativeRuntime() && (
-            <option value="apple">Apple · On device</option>
-          )}
+          {apple && <option value="apple">Apple · On device</option>}
           <option value="server">LibreTranslate</option>
         </select>
         {server ? (
@@ -307,21 +385,27 @@ export function Captions({
         ) : (
           <small>Requires macOS 26 and downloaded languages.</small>
         )}
-        <label>
-          <input
-            type="checkbox"
-            checked={dual}
-            onChange={(e) => setDual(e.target.checked)}
-          />{" "}
-          Keep original text
-        </label>
       </fieldset>
+      <label>
+        <input
+          type="checkbox"
+          checked={dual}
+          onChange={(e) => {
+            setDual(e.target.checked);
+            if (config && manual.current)
+              setConfig({ ...config, bilingual: e.target.checked });
+            saveSetting("dualCaptions", e.target.checked);
+          }}
+        />{" "}
+        Keep original text
+      </label>
       <button
         className="cc-start"
         disabled={
           !config && (!selected || from === to || (server && !endpoint.trim()))
         }
         onClick={() => {
+          manual.current = true;
           setError("");
           setStatus(config ? "" : "Waiting for captions…");
           setConfig(

@@ -36,3 +36,23 @@ test("offline caption translations never leave the machine", () => {
     "http://localhost:5000/translate",
   );
 });
+
+import { languageCode, bestTrack } from "../web/src/caption-tools.ts";
+test("prefer matching dialogue over signs and normalize English / Vietnamese labels", () => {
+  for (const label of [
+    "vi-VN",
+    "vie",
+    "Tiếng Việt",
+    "Vietsub",
+    "Vietnamese (CC)",
+  ])
+    assert.equal(languageCode(label), "vi");
+  assert.equal(languageCode("English - Full Subtitles"), "en");
+  assert.equal(languageCode("Unknown"), "und");
+  const en = { language: "en", label: "English" };
+  const vi = { language: "vi", label: "Tiếng Việt" };
+  const signs = { language: "vi", label: "Vietnamese - Signs/Songs" };
+  assert.equal(bestTrack([en, signs], "vi"), en);
+  assert.equal(bestTrack([en, signs, vi], "vi"), vi);
+  assert.equal(bestTrack([], "en"), null);
+});

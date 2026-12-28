@@ -24,6 +24,9 @@ static void installSymbols(WKWebView *web) {
         @"x":@"xmark", @"folder-open":@"folder", @"clock":@"clock",
         @"sliders-horizontal":@"slider.horizontal.3", @"hard-drive":@"internaldrive",
         @"alert-triangle":@"exclamationmark.triangle", @"copy":@"doc.on.doc",
+        @"book-open":@"book", @"heart":@"heart", @"layers":@"square.stack.3d.up",
+        @"file-plus-2":@"doc.badge.plus", @"external-link":@"arrow.up.right",
+        @"layout-grid":@"square.grid.2x2", @"house":@"house", @"arrow-right":@"arrow.right",
         @"bookmark-filled":@"bookmark.fill", @"clapperboard":@"play.rectangle.on.rectangle.fill"
     };
     NSMutableString *rules = [NSMutableString string];

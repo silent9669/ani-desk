@@ -118,6 +118,7 @@ function App() {
   const [loadingEpisodes, setLoadingEpisodes] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
   const [route, setRoute] = useState<Route>("home");
+  const [reading, setReading] = useState(false);
   const [mangaFeed, setMangaFeed] = useState<string>();
   const [routeStack, setRouteStack] = useState<Route[]>([]);
   const detailCacheRef = useRef<Record<string, Partial<Anime>>>({});
@@ -893,10 +894,10 @@ function App() {
 
   useEffect(() => {
     if (!isTauriRuntime() || !navigator.userAgent.includes("Mac")) return;
-    const hidden = !!player || !session || bootstrapping;
+    const hidden = !!player || reading || !session || bootstrapping;
     void invoke("sync_toolbar", { index: toolbarRoutes.indexOf(route), hidden, downloads: downloads.length })
       .catch(() => document.documentElement.classList.remove("native-toolbar"));
-  }, [route, !!player, !!session, bootstrapping, downloads.length]);
+  }, [route, !!player, !!session, bootstrapping, downloads.length, reading]);
 
   useEffect(() => {
     if (!session || player || bootstrapping) return;
@@ -943,7 +944,7 @@ function App() {
 
   return (
     <div className={`app-shell route-${route} ${session.hosted ? "edition-web" : "edition-desktop"}`}>
-      {!player && <AppNavigation
+      {!player && !reading && <AppNavigation
         route={route}
         hosted={session.hosted}
         downloadCount={downloads.length}
@@ -984,11 +985,11 @@ function App() {
           </div>
         )}
 
-        {route==="manga" && <MangaLibrary initialSource={mangaFeed} onSources={()=>navigate("sources")}/>}
+        {route==="manga" && <MangaLibrary onReading={setReading} initialSource={mangaFeed} onSources={()=>navigate("sources")}/>}
         {route==="sources" && <SourceList sources={sources} onManga={feed=>navigate("manga",feed)}
           onVideo={(video,save)=>void openLibraryVideo(video,save)}
-          onSearch={source=>{
-            setLanguageGroup(source.languageGroup==="vietnamese"?"vietnamese":"english");
+          onSearch={(source,group)=>{
+            setLanguageGroup(group);
             setCatalogSelection(null);setQuery("");selectSource(source);setAllSources(false);navigate("search");
           }}/>}
         {route === "continue" && (

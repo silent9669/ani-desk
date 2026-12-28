@@ -180,6 +180,13 @@ impl AnimeProvider for AnimeGgProvider {
         vec!["en".into()]
     }
 
+    fn capabilities(&self) -> super::ProviderCapabilities {
+        super::ProviderCapabilities {
+            subtitles: false,
+            ..Default::default()
+        }
+    }
+
     fn website_url(&self) -> Option<&'static str> {
         Some(BASE_URL)
     }

@@ -1,4 +1,5 @@
 import { rememberPosition } from "./offline-progress";
+import { languageCode } from "./caption-tools";
 import { Captions } from "./Captions";
 import type Hls from "hls.js";
 import type { MediaPlayerClass, Representation } from "dashjs";
@@ -254,14 +255,15 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
         void toggleFullscreen();
       } else if (event.key === "Escape") {
         event.preventDefault();
-        void closePlayer();
+        if (ccOpen) setCcOpen(false);
+        else void closePlayer();
       }
       revealControls();
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [volume, muted, isPlaying]);
+  }, [volume, muted, isPlaying, ccOpen]);
 
   useEffect(() => {
     revealControls();
@@ -441,7 +443,7 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
           />
         ))}
       </video>
-      <Captions controlsVisible={ccOpen || showControls} video={videoRef} offline={!!context.offline} initial={initialTrack} open={ccOpen} close={()=>setCcOpen(false)} />
+      <Captions controlsVisible={ccOpen || showControls} video={videoRef} offline={!!context.offline} preferred={language === "vietnamese" ? "vi" : "en"} open={ccOpen} close={()=>setCcOpen(false)} />
 
       {(pending || (buffering && !error)) && (
         <div className="playback-status" role="status"><Loader2 className="spin" size={18} />{pending || "Buffering…"}</div>
@@ -596,13 +598,6 @@ function formatLevel(level: { height?: number; bitrate?: number; name?: string }
   if (level.name) return level.name;
   if (level.bitrate) return `${Math.round(level.bitrate / 1000)} kbps`;
   return `Level ${index + 1}`;
-}
-
-function languageCode(language: string) {
-  const normalized = language.toLowerCase();
-  if (normalized.startsWith("vi")) return "vi";
-  if (normalized.startsWith("en")) return "en";
-  return normalized.slice(0, 2) || "und";
 }
 
 export function formatTime(seconds: number) {

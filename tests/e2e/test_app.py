@@ -1312,10 +1312,14 @@ def test_manga_cbz_import_restore_and_delete(mocked_page):
     expect(page.locator(".reader-canvas img")).to_have_attribute("alt","Page 1")
     page.get_by_role("button", name="Next page").click()
     expect(page.locator(".reader-canvas img")).to_have_attribute("alt","Page 2")
+    page.keyboard.press("h")
+    expect(page.locator(".reader header")).to_be_hidden()
+    page.locator(".reader-canvas").click()
+    expect(page.locator(".reader header")).to_be_visible()
     page.reload()
     page.get_by_role("button", name="Manga", exact=True).click()
-    page.locator(".catalog-card").filter(has_text="Test comic").click()
-    page.get_by_role("button", name="Read now").click()
+    expect(page.locator(".resume-book")).to_contain_text("Page 2 of 2")
+    page.locator(".resume-book").click()
     expect(page.locator(".reader-canvas img")).to_have_attribute("alt","Page 2")
     page.keyboard.press("Escape")
     page.get_by_role("button", name="Remove CBZ").click()
@@ -1344,6 +1348,7 @@ def test_sources_custom_manga_and_video(mocked_page):
 def test_caption_import_translate_and_restore(mocked_page):
     page = mocked_page
     page.evaluate("""() => {
+        Object.defineProperty(navigator, "userAgent", {value:"Macintosh"});
         const invoke = window.__TAURI_INTERNALS__.invoke;
         window.__TAURI_INTERNALS__.invoke = (cmd, args) => cmd === 'translate_captions'
             ? Promise.resolve(args.lines.map(line => line === 'Hello' ? 'Xin chào' : line))
@@ -1412,3 +1417,47 @@ def test_direct_download_resumes_offline_and_clears_position(mocked_page):
     delete.click()
     expect(play).to_have_count(0)
     assert page.evaluate("key => localStorage.getItem(key)", key) is None
+
+
+def test_source_language_and_soft_caption_filters(mocked_page):
+    page = mocked_page
+    page.get_by_role("button", name="Sources", exact=True).click()
+    page.get_by_role("button", name="Engsub", exact=True).click()
+    expect(page.locator(".provider-list button")).to_have_count(3)
+    page.get_by_role("button", name="CC tracks").click()
+    expect(page.locator(".provider-list button")).to_have_count(2)
+    page.get_by_role("button", name="Vietsub", exact=True).click()
+    page.locator(".provider-list button").filter(has_text="KKPhim").click()
+    expect(page.locator(".search-stage")).to_be_visible()
+    expect(page.locator(".provider-chip.active")).to_contain_text("KKPhim")
+
+
+def test_auto_caption_preference_and_late_track(mocked_page):
+    page = mocked_page
+    page.evaluate("""() => {
+        Object.defineProperty(navigator, "userAgent", {value:"Macintosh"});
+        const invoke = window.__TAURI_INTERNALS__.invoke;
+        window.__TAURI_INTERNALS__.invoke = (cmd, args) => cmd === 'translate_captions'
+            ? Promise.resolve(args.lines.map(line => 'Xin chào'))
+            : invoke(cmd, args);
+    }""")
+    page.get_by_role("button", name="Sources", exact=True).click()
+    page.get_by_role("button", name="Open a video").click()
+    page.get_by_label("Source URL").fill("https://example.org/demo.mp4")
+    page.get_by_role("button", name="Play", exact=True).click()
+    page.get_by_role("button", name="Subtitles and translation").click()
+    page.get_by_label("Auto-translate", exact=True).select_option("vi")
+    page.evaluate("""() => {
+        const t = document.querySelector('video').addTextTrack('subtitles','English','en');
+        t.addCue(new VTTCue(0, 180, 'Hello'));
+    }""")
+    expect(page.locator(".cc-panel [role=status]")).to_contain_text("1 cue")
+    assert page.evaluate("document.querySelector('video').textTracks[0].cues[0].text") == "Hello\nXin chào"
+    assert page.evaluate("localStorage.getItem('shelf:autoCaptions')") == '"vi"'
+    page.evaluate("""() => {
+        const t = document.querySelector('video').addTextTrack('subtitles','Tiếng Việt','vi');
+        t.addCue(new VTTCue(0,180,'Chào bạn'));
+    }""")
+    expect(page.get_by_label("Caption track")).to_have_value("1")
+    expect(page.get_by_role("button", name="Translate captions")).to_be_visible()
+    assert page.evaluate("document.querySelector('video').textTracks[1].cues[0].text") == "Chào bạn"

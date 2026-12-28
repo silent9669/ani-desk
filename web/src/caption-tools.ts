@@ -45,3 +45,32 @@ export function cueBatch<
   }
   return batch;
 }
+
+export function languageCode(label: string) {
+  const name = label.trim().toLowerCase();
+  if (/^(vi|vie|vn|vietnamese|vietsub|tiếng việt)(?:$|[\s_(-])/.test(name))
+    return "vi";
+  if (/^(en|eng|english|engsub)(?:$|[\s_(-])/.test(name)) return "en";
+  return name.match(/^([a-z]{2})(?:$|[-_])/)?.[1] ?? "und";
+}
+
+// Signs and songs do not replace dialogue, even if they match the target.
+export function bestTrack<T extends { language: string; label: string }>(
+  tracks: T[],
+  target: string,
+) {
+  const rank = (t: T) => {
+    const code = languageCode(t.language || t.label);
+    return (
+      (/\b(signs|songs)\b/i.test(t.label) ? 10 : 0) +
+      (code === target
+        ? 0
+        : ["en", "vi"].includes(code)
+          ? 1
+          : code === "und"
+            ? 3
+            : 2)
+    );
+  };
+  return tracks.slice().sort((a, b) => rank(a) - rank(b))[0] ?? null;
+}

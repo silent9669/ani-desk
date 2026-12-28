@@ -27,6 +27,7 @@ kkphim = true
 ophim = false # API currently returns 404
 peertube = true
 blender = true
+commons = true
 
 # Enable AnimeVietSub through the AniMapper streaming API (Vietnamese)
 animevietsub = true

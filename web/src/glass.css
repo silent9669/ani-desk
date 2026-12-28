@@ -417,3 +417,53 @@
   .reader {padding-inline:8px}
   .reader header {gap:6px}
 }
+
+/* Source controls and the reading surface use the same material as navigation. */
+.cc-panel { -webkit-backdrop-filter:var(--glass-blur); }
+.cc-panel .cc-auto { justify-content:space-between; }
+.cc-panel .cc-auto select { width:49%; }
+.cc-warning { position:absolute; bottom:120px; left:50%; transform:translateX(-50%); max-width:80%; padding:12px 18px; color:white; background:var(--color-glass-strong); border-radius:22px; z-index:12; }
+.library-page .provider-filters { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+.provider-filters .lib-segments { flex:1; padding:4px; background:var(--lens); box-shadow:var(--rim); backdrop-filter:var(--glass-blur); }
+.library-page .provider-filters .lib-segments button { padding-inline:12px; }
+.library-page .provider-filters button[aria-pressed=true] { background:#ffffff26; box-shadow:inset 0 1px 1px #ffffff22; }
+.library-page .provider-filters > button[aria-pressed=true] { color:var(--color-accent); background:var(--color-accent-faint); border-color:var(--color-accent); }
+.provider-list { display:flex; flex-direction:column; gap:0; border-radius:22px; background:var(--color-paper-2); }
+.library-page .provider-list button { gap:14px; padding:14px 18px; border:0; background:transparent; border-radius:16px; }
+.library-page .provider-list button + button { position:relative; }
+.library-page .provider-list button + button::before { content:""; position:absolute; inset:0 18px auto; height:1px; background:var(--color-rule-2); }
+.provider-state { display:flex; align-items:center; gap:7px; margin-left:auto; color:var(--color-muted); font-size:.82rem; text-transform:capitalize; }
+.provider-list .health-dot { display:inline-block; width:8px; height:8px; border-radius:50%; }
+.library-page .resume-book { display:flex; width:100%; text-align:left; gap:22px; margin-bottom:32px; border-radius:24px; padding:18px; background:linear-gradient(115deg,var(--color-accent-soft),transparent 85%),var(--color-paper-2); }
+.resume-book > :is(img,i) { width:88px; aspect-ratio:5/7; object-fit:cover; border-radius:11px; display:grid; place-items:center; background:var(--color-paper); box-shadow:0 8px 20px #0004; }
+.resume-book > span { display:grid; gap:7px; flex:1; min-width:0; }
+.resume-book strong { font-size:clamp(1.1rem,2vw,1.7rem); letter-spacing:-.025em; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.library-page .resume-book small { color:var(--color-accent); font-weight:650; }
+.resume-book progress { width:min(100%,320px); height:6px; accent-color:var(--color-accent); margin-top:6px; }
+.library-page .shelf-count { margin-bottom:16px; }
+.shelf-count small { font-size:.85em; font-weight:450; }
+.route-manga > main:has(.reader) { padding:0; }
+.reader { position:fixed; inset:0; z-index:405; padding:12px; background:#080809; }
+.reader > header, .reader > footer { justify-self:center; max-width:100%; padding:5px; border-radius:999px; background:var(--lens); box-shadow:var(--rim); backdrop-filter:var(--glass-blur); -webkit-backdrop-filter:var(--glass-blur); }
+.reader header strong { font-size:.94rem; max-width:48vw; padding-inline:6px; }
+.reader button { box-shadow:none; background:transparent; white-space:nowrap; }
+.reader.is-quiet { display:block; padding:0; }
+.reader.is-quiet .reader-canvas { height:100%; }
+.reader.is-quiet > :is(header,footer) { display:none; }
+.reader > [role=alert] { position:absolute; inset:auto 5% 82px; color:#ffb2aa; background:var(--color-paper-2); padding:12px; border-radius:12px; }
+@media(max-width:600px) {
+  .reader { padding:8px; }
+  .reader header,.reader footer { gap:2px; }
+  .reader button,.reader footer button { padding-inline:8px; font-size:.8rem; }
+  .reader footer input { min-width:32px; flex:1; }
+  .library-page .resume-book { gap:12px; padding:12px; }
+  .resume-book > :is(img,i) { width:68px; }
+}
+
+@media(max-width:900px) {
+  .source-split > div:has(.provider-list) { grid-row:1; }
+  .library-page .provider-filters .lib-segments button { padding-inline:6px; }
+}
+@media(prefers-reduced-transparency:reduce), (prefers-contrast:more) {
+  .cc-panel, .reader > header, .reader > footer { background:var(--color-paper-2); }
+}

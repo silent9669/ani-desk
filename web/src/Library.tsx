@@ -34,6 +34,7 @@ import {
   type Feed,
   type Video,
 } from "./feeds";
+import { supports, type Group } from "./sources";
 import type { Source } from "./types";
 import { isNativeRuntime } from "./api";
 
@@ -62,7 +63,7 @@ type SourceListProps = {
   sources: Source[];
   onVideo: (v: Video, save: boolean) => void;
   onManga: (feed?: string) => void;
-  onSearch: (source: Source) => void;
+  onSearch: (source: Source, group: Group) => void;
 };
 export function SourceList({
   sources,
@@ -79,6 +80,13 @@ export function SourceList({
   const [kind, setKind] = useState("feed");
   const [query, setQuery] = useState("");
   const native = isNativeRuntime();
+  const [group, setGroup] = useState<Group | "all">("all");
+  const [ccOnly, setCcOnly] = useState(false);
+  const filtered = sources.filter(
+    (s) =>
+      (group === "all" || supports(s, group)) &&
+      (!ccOnly || s.capabilities.subtitles),
+  );
   const save = (next: string[]) => {
     saveSetting("feeds", next);
     setLinks(next);
@@ -125,9 +133,6 @@ export function SourceList({
           <p>Library</p>
           <h1>Sources</h1>
         </div>
-        <button onClick={() => onManga()}>
-          <BookOpen /> Manga
-        </button>
       </header>
       <div className="source-split">
         <div>
@@ -273,20 +278,77 @@ export function SourceList({
             </>
           ) : (
             <>
-              <h2>Video providers</h2>
+              <header className="provider-heading">
+                <h2>Video providers</h2>
+                <small>
+                  {filtered.length} of {sources.length}
+                </small>
+              </header>
+              <div className="provider-filters">
+                <div className="lib-segments" aria-label="Provider language">
+                  {(["all", "english", "vietnamese"] as const).map((lang) => (
+                    <button
+                      key={lang}
+                      aria-pressed={group === lang}
+                      onClick={() => setGroup(lang)}
+                    >
+                      {lang === "all"
+                        ? "All"
+                        : lang === "english"
+                          ? "Engsub"
+                          : "Vietsub"}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  aria-pressed={ccOnly}
+                  onClick={() => setCcOnly(!ccOnly)}
+                >
+                  CC tracks
+                </button>
+              </div>
               <div className="provider-list">
-                {sources.map((s) => (
-                  <button key={s.name} onClick={() => onSearch(s)}>
+                {filtered.map((s) => (
+                  <button
+                    key={s.name}
+                    onClick={() =>
+                      onSearch(
+                        s,
+                        group === "all"
+                          ? s.languageGroup === "vietnamese"
+                            ? "vietnamese"
+                            : "english"
+                          : group,
+                      )
+                    }
+                  >
                     <span>
                       <strong>{s.name}</strong>
                       <small>
-                        {s.language} · {s.status}
+                        {[
+                          supports(s, "english") && "EN",
+                          supports(s, "vietnamese") && "VI",
+                          s.capabilities.subtitles && "CC",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </small>
                     </span>
-                    <Search />
+                    <span className="provider-state">
+                      <i className={`health-dot ${s.status}`} />
+                      {s.status}
+                    </span>
+                    <ChevronRight />
                   </button>
                 ))}
               </div>
+              {!filtered.length && (
+                <p role="status">No providers match these filters.</p>
+              )}
+              <small>
+                CC means the provider can supply separate captions. Languages
+                vary by episode.
+              </small>
             </>
           )}
         </div>
@@ -295,6 +357,17 @@ export function SourceList({
   );
 }
 
+type Bookmark = {
+  id: string;
+  chapter: string;
+  page: number;
+  count: number;
+  // MangaDex page URLs expire. Save the stable IDs and refresh on resume.
+  dexBook?: Book;
+  dexChapter?: Chapter;
+  language: string;
+  offset: number;
+};
 type Reading = {
   book: Book;
   chapter: Chapter;
@@ -305,7 +378,9 @@ type Reading = {
 export function MangaLibrary({
   onSources,
   initialSource,
+  onReading,
 }: {
+  onReading: (active: boolean) => void;
   onSources: () => void;
   initialSource?: string;
 }) {
@@ -321,6 +396,14 @@ export function MangaLibrary({
   const [more, setMore] = useState(false);
   const [offset, setOffset] = useState(0);
   const [reading, setReading] = useState<Reading>();
+  const [recent, setRecent] = useState(() =>
+    readSetting<Bookmark | null>("recent", null),
+  );
+  const [quiet, setQuiet] = useState(false);
+  useEffect(() => {
+    onReading(!!reading);
+    return () => onReading(false);
+  }, [!!reading, onReading]);
   const [rtl, setRtl] = useState(() => readSetting("rtl", false));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -328,7 +411,7 @@ export function MangaLibrary({
   const [refresh, setRefresh] = useState(0);
   const requests = useRef(0);
   const views = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState(true);
+  const [fit, setFit] = useState(() => readSetting("fitPage", true));
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
@@ -403,6 +486,7 @@ export function MangaLibrary({
     if (!page) {
       reset();
       setBook(item);
+      setOffset(0);
     }
     if (item.dex)
       void task(
@@ -417,6 +501,13 @@ export function MangaLibrary({
       );
     else setChapters(item.chapters || []);
   }
+  function closeReader() {
+    requests.current++;
+    setBusy(false);
+    setError("");
+    setQuiet(false);
+    setReading(undefined);
+  }
   function start(item: Book, c: Chapter) {
     void task(
       () => getPages(c),
@@ -427,6 +518,7 @@ export function MangaLibrary({
           pages.length - 1,
           readSetting<number>("page:" + key, 0),
         );
+        setBook(item);
         setReading({ book: item, chapter: c, pages, at, key });
         setFailed(false);
       },
@@ -441,12 +533,34 @@ export function MangaLibrary({
   }
   useEffect(() => {
     if (!reading) return;
-    saveSetting("page:" + reading.key, reading.at);
+    const mark: Bookmark = {
+      id: reading.book.id,
+      chapter: reading.chapter.dex || reading.chapter.title,
+      page: reading.at + 1,
+      count: reading.pages.length,
+      language: lang,
+      offset: reading.chapter.offset ?? 0,
+      ...(reading.book.dex
+        ? { dexBook: reading.book, dexChapter: reading.chapter }
+        : {}),
+    };
+    setRecent(mark);
+    try {
+      saveSetting("page:" + reading.key, reading.at);
+      saveSetting("recent", mark);
+    } catch {
+      setError("Storage full. Reading position could not be saved.");
+    }
     setFailed(false);
     views.current?.scrollTo(0, 0);
     function key(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        closeReader();
+        return;
+      }
       if ((e.target as HTMLElement).tagName === "INPUT") return;
-      if (e.key === "Escape") setReading(undefined);
+      if (e.key.toLowerCase() === "h" && !e.metaKey && !e.ctrlKey)
+        setQuiet((v) => !v);
       if (e.key === "ArrowRight") turn(rtl ? -1 : 1);
       if (e.key === "ArrowLeft") turn(rtl ? 1 : -1);
     }
@@ -455,12 +569,9 @@ export function MangaLibrary({
   }, [reading, rtl]);
   if (reading)
     return (
-      <section className="reader">
+      <section className={quiet ? "reader is-quiet" : "reader"}>
         <header>
-          <button
-            aria-label="Close reader"
-            onClick={() => setReading(undefined)}
-          >
+          <button aria-label="Close reader" onClick={closeReader}>
             <ArrowLeft />
           </button>
           <strong>
@@ -475,20 +586,38 @@ export function MangaLibrary({
           >
             {rtl ? "RTL" : "LTR"}
           </button>
-          <button onClick={() => setFit(!fit)}>
+          <button
+            onClick={() => {
+              saveSetting("fitPage", !fit);
+              setFit(!fit);
+            }}
+          >
             {fit ? "Fit width" : "Fit page"}
           </button>
         </header>
         <div
           className="reader-canvas"
+          title="Click the sides to turn pages or the center to hide controls (H)"
           ref={views}
-          onClick={(e) =>
-            turn((e.clientX < window.innerWidth / 2 ? -1 : 1) * (rtl ? -1 : 1))
-          }
+          onClick={(e) => {
+            const box = e.currentTarget.getBoundingClientRect();
+            const x = (e.clientX - box.left) / box.width;
+            if (x > 0.32 && x < 0.68) setQuiet((v) => !v);
+            else turn((x < 0.5 ? -1 : 1) * (rtl ? -1 : 1));
+          }}
         >
           {failed ? (
             <p role="alert">
-              Page unavailable. Reopen this chapter to refresh the link.
+              Page unavailable.{" "}
+              <button
+                disabled={busy}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  start(reading.book, reading.chapter);
+                }}
+              >
+                Retry page
+              </button>
             </p>
           ) : (
             <img
@@ -528,8 +657,10 @@ export function MangaLibrary({
             {rtl ? <ChevronLeft /> : <ChevronRight />}
           </button>
           {reading.at === reading.pages.length - 1 &&
+            chapters.includes(reading.chapter) &&
             chapters[chapters.indexOf(reading.chapter) + 1] && (
               <button
+                disabled={busy}
                 onClick={() =>
                   start(
                     reading.book,
@@ -549,6 +680,33 @@ export function MangaLibrary({
       source === "dex" ||
       v.title.toLowerCase().includes(query.trim().toLowerCase()),
   );
+  const lastBook =
+    [...imports, ...pinned].find((item) => item.id === recent?.id) ??
+    recent?.dexBook;
+  const lastChapter =
+    lastBook?.chapters?.find((c) => c.title === recent?.chapter) ??
+    recent?.dexChapter;
+  function resume(item: Book, chapter: Chapter, mark: Bookmark) {
+    if (!item.dex) {
+      setChapters(item.chapters || []);
+      start(item, chapter);
+      return;
+    }
+    setLang(mark.language);
+    saveSetting("lang", mark.language);
+    void task(
+      () => getChapters(item.dex!, mark.language, mark.offset),
+      (page) => {
+        setChapters(page.chapters);
+        setMore(page.more);
+        setOffset(mark.offset + 100);
+        start(
+          item,
+          page.chapters.find((c) => c.dex === chapter.dex) ?? chapter,
+        );
+      },
+    );
+  }
   const favorite = pinned.some((v) => v.id === book?.id);
   return (
     <section className="library-page">
@@ -603,6 +761,13 @@ export function MangaLibrary({
                   void task(
                     () => storeBook(book.id.slice(6)),
                     () => {
+                      if (recent?.id === book.id) {
+                        setRecent(null);
+                        localStorage.removeItem("shelf:recent");
+                      }
+                      localStorage.removeItem(
+                        "shelf:page:" + book.id + ":Read now",
+                      );
                       reset();
                       setRefresh((v) => v + 1);
                     },
@@ -701,27 +866,67 @@ export function MangaLibrary({
               <Search />
             </button>
           </form>
-          {!busy && !error && !shelf.length && (
-            <div className="shelf-empty">
-              <BookOpen size={46} />
-              <h2>
-                {source === "saved" && !query
-                  ? "Your manga library"
-                  : "No titles found"}
-              </h2>
-              <p>
-                Import a CBZ to read offline, or browse chapters by language.
-              </p>
+          {source === "saved" &&
+            !query &&
+            recent &&
+            lastBook &&
+            lastChapter && (
               <button
-                className="lib-primary"
-                onClick={() => {
-                  setQuery("");
-                  search("dex", "");
-                }}
+                className="resume-book"
+                disabled={busy}
+                onClick={() => resume(lastBook, lastChapter, recent)}
               >
-                Browse MangaDex <ExternalLink />
+                <Cover src={lastBook.cover} />
+                <span>
+                  <small>Continue reading</small>
+                  <strong>{lastBook.title}</strong>
+                  <span>
+                    {lastChapter.title === "Read now"
+                      ? "CBZ"
+                      : lastChapter.title}{" "}
+                    · Page {recent.page} of {recent.count}
+                  </span>
+                  <progress max={recent.count} value={recent.page} />
+                </span>
+                <ChevronRight />
               </button>
-            </div>
+            )}
+          {!busy &&
+            !error &&
+            !shelf.length &&
+            !(
+              source === "saved" &&
+              !query &&
+              recent &&
+              lastBook &&
+              lastChapter
+            ) && (
+              <div className="shelf-empty">
+                <BookOpen size={46} />
+                <h2>
+                  {source === "saved" && !query
+                    ? "Your manga library"
+                    : "No titles found"}
+                </h2>
+                <p>
+                  Import a CBZ to read offline, or browse chapters by language.
+                </p>
+                <button
+                  className="lib-primary"
+                  onClick={() => {
+                    setQuery("");
+                    search("dex", "");
+                  }}
+                >
+                  Browse MangaDex <ExternalLink />
+                </button>
+              </div>
+            )}
+          {!!shelf.length && (
+            <h2 className="shelf-count">
+              {source === "saved" ? "My books" : "Results"}{" "}
+              <small>{shelf.length}</small>
+            </h2>
           )}
           <div className="catalog-grid">
             {shelf.map((item) => (

@@ -119,7 +119,13 @@ fn parse_stream(html: &str) -> Result<StreamInfo> {
         })
         .collect(),
     };
-    subtitles.retain(|track| track.language.to_ascii_lowercase().starts_with("english"));
+    subtitles.retain(|track| {
+        let label = track.language.to_lowercase();
+        ["english", "vietnamese", "tiếng việt"]
+            .iter()
+            .any(|s| label.starts_with(s))
+            || matches!(label.as_str(), "vi" | "vie" | "en" | "eng")
+    });
     // Full dialogue first; signs-only tracks last.
     subtitles.sort_by_key(|track| {
         let label = track.language.to_ascii_lowercase();
@@ -132,7 +138,7 @@ fn parse_stream(html: &str) -> Result<StreamInfo> {
     });
     anyhow::ensure!(
         !subtitles.is_empty(),
-        "AniZone has no English subtitles for this episode"
+        "AniZone has no English or Vietnamese subtitles for this episode"
     );
     Ok(StreamInfo {
         qualities: vec![],
@@ -155,7 +161,7 @@ impl AnimeProvider for AniZone {
         Language::English
     }
     fn supported_languages(&self) -> Vec<String> {
-        vec!["en".into()]
+        vec!["en".into(), "vi".into()]
     }
     fn website_url(&self) -> Option<&'static str> {
         Some(SITE)
@@ -226,6 +232,8 @@ mod tests {
         let stream = parse_stream(old).unwrap();
         assert_eq!(stream.video_url, "https://cdn.example/master.m3u8");
         assert_eq!(stream.subtitles[0].language, "English - Full Subtitles");
+        let mixed = parse_stream(&old.replace("English - Signs/Songs", "Tiếng Việt")).unwrap();
+        assert_eq!(mixed.subtitles[1].language, "Tiếng Việt");
 
         let new = r#"<div x-data="vidstackPlayer(JSON.parse('{\u0022src\u0022:\u0022https:\\/\\/cdn.example\\/master.m3u8\u0022,\u0022subtitles\u0022:[{\u0022title\u0022:\u0022English\u0022,\u0022format\u0022:\u0022ass\u0022,\u0022file\u0022:\u0022https:\\/\\/cdn.example\\/sub.ass\u0022}]}'))"></div>"#;
         let stream = parse_stream(new).unwrap();

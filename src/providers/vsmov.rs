@@ -61,7 +61,7 @@ fn parse_episodes(slug: &str, detail: &Value) -> Vec<Episode> {
     episodes
 }
 
-/// Vietnamese subtitle files listed by the player page.
+/// Preserve available dialogue tracks in both library languages.
 fn parse_subtitles(embed: &str, origin: &Url) -> Vec<Subtitle> {
     let tracks: Vec<Value> = Regex::new(r"(?m)^\s*subtitles:\s*(\[.*\]),\s*$")
         .ok()
@@ -70,12 +70,19 @@ fn parse_subtitles(embed: &str, origin: &Url) -> Vec<Subtitle> {
         .unwrap_or_default();
     tracks
         .iter()
-        .filter(|track| track["code"] == "vie")
         .filter_map(|track| {
-            Some(Subtitle {
-                language: "Vietnamese".into(),
-                url: origin.join(track["url"].as_str()?).ok()?.to_string(),
-            })
+            let language = match track["code"].as_str()? {
+                "vie" | "vi" => "Vietnamese",
+                "eng" | "en" => "English",
+                _ => return None,
+            };
+            let url = origin.join(track["url"].as_str()?).ok()?;
+            (url.scheme() == "https" && url.username().is_empty() && url.password().is_none()).then(
+                || Subtitle {
+                    language: language.into(),
+                    url: url.into(),
+                },
+            )
         })
         .collect()
 }
@@ -90,7 +97,7 @@ impl AnimeProvider for VsMov {
         Language::Vietnamese
     }
     fn supported_languages(&self) -> Vec<String> {
-        vec!["vi".into()]
+        vec!["vi".into(), "en".into()]
     }
     fn website_url(&self) -> Option<&'static str> {
         Some(SITE)
@@ -189,7 +196,8 @@ mod tests {
         );
         let embed = "  subtitles: [{\"url\":\"/video/a/subtitle/vie.vtt\",\"code\":\"vie\"},{\"url\":\"/e.vtt\",\"code\":\"eng\"}],\n";
         let subtitles = parse_subtitles(embed, &Url::parse("https://v7.example/video/a").unwrap());
-        assert_eq!(subtitles.len(), 1);
+        assert_eq!(subtitles.len(), 2);
+        assert_eq!(subtitles[1].language, "English");
         assert_eq!(
             subtitles[0].url,
             "https://v7.example/video/a/subtitle/vie.vtt"

@@ -1,4 +1,9 @@
-export type Chapter = { title: string; pages?: string[]; dex?: string };
+export type Chapter = {
+  title: string;
+  offset?: number;
+  pages?: string[];
+  dex?: string;
+};
 export type Book = {
   title: string;
   id: string;
