@@ -1,3 +1,4 @@
+import { rememberPosition, savedPosition } from "./offline-progress";
 import { MangaLibrary, SourceList } from "./Library";
 import type { Video } from "./feeds";
 import { invoke } from "@tauri-apps/api/core";
@@ -853,7 +854,8 @@ function App() {
       const playback = await invoke<PlayerContext["playback"]>("prepare_download", { id });
       const episode = { id: item.episodeId, number: item.episodeNumber, title: item.episodeTitle };
       const prior = continueWatching.find(row => row.animeId === animeKey(item.provider,item.animeId) && row.episodeNumber === item.episodeNumber);
-      setPlayer({ playback, offline: true, episode, episodes: [episode], startTime: prior?.positionSeconds ?? 0,
+      setPlayer({ playback, offline: true, downloadId: id, episode, episodes: [episode],
+        startTime: item.provider === "Direct" ? savedPosition(id) : prior?.positionSeconds ?? 0,
         anime: { id: item.animeId, provider: item.provider, title: item.animeTitle, coverUrl: item.coverUrl, language: "Offline", isFavorite: false } });
     } catch (err) {
       setError(toAppError(err, "downloads"));
@@ -873,6 +875,7 @@ function App() {
   async function deleteDownloadedFile(id: string) {
     try {
       await api.deleteDownload(id);
+      rememberPosition(id, 0);
       setDownloads((items) => items.filter((item) => item.id !== id));
       setEpisodeDownloads((items) =>
         Object.fromEntries(Object.entries(items).filter(([, item]) => item.downloadId !== id)),

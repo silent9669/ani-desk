@@ -1,3 +1,4 @@
+import { rememberPosition } from "./offline-progress";
 import { Captions } from "./Captions";
 import type Hls from "hls.js";
 import type { MediaPlayerClass, Representation } from "dashjs";
@@ -300,7 +301,12 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
     const now = Date.now();
     if (!force && now - savingAtRef.current < 5000) return;
     savingAtRef.current = now;
-    if(context.anime.provider==="Direct")return;
+    if (context.anime.provider === "Direct") {
+      if (context.offline && context.downloadId) {
+        rememberPosition(context.downloadId, video.ended ? 0 : video.currentTime);
+      }
+      return;
+    }
     await api.saveProgress({
       animeId: animeKey(context.anime.provider, context.anime.id),
       catalogId: context.anime.catalogId ?? null,

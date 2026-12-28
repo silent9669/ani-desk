@@ -1367,3 +1367,48 @@ def test_caption_import_translate_and_restore(mocked_page):
     page.get_by_role("button", name="Stop translation").click()
     expect(page.get_by_role("button", name="Translate captions")).to_be_visible()
     assert page.evaluate(cue) == "Hello"
+
+
+def test_direct_download_resumes_offline_and_clears_position(mocked_page):
+    page = mocked_page
+    page.evaluate("""() => {
+        const invoke = window.__TAURI_INTERNALS__.invoke;
+        window.__TAURI_INTERNALS__.invoke = (cmd,args) => {
+            if (cmd === 'prepare_download') {
+                return Promise.resolve({
+                    sessionId: 'offline', streamKind: 'native', subtitles: [], qualities: [],
+                    originalUrl: 'blob:local', playbackUrl: 'blob:local', canFallbackToMpv: true
+                });
+            }
+            return invoke(cmd, args);
+        };
+    }""")
+    page.get_by_role("button", name="Sources", exact=True).click()
+    page.get_by_role("button", name="Open a video").click()
+    page.get_by_label("Source URL").fill("https://example.org/demo.mp4")
+    page.get_by_role("button", name="Download video").click()
+    play = page.locator(".download-library-actions button.primary")
+    play.click()
+    expect(page.locator(".player-now-playing")).to_contain_text("Offline")
+    page.locator("video").evaluate("""video => {
+        Object.defineProperties(video, {
+            readyState: {value: 4}, duration: {value: 120}, currentTime: {value: 55}
+        });
+    }""")
+    page.keyboard.press("Escape")
+    key = page.evaluate("""() => 'offline-position:' + JSON.parse(
+        localStorage.getItem('__TAURI_MOCK_STATE__')).downloads[0].id""")
+    assert page.evaluate("key => localStorage.getItem(key)", key) == "55"
+    play.click()
+    resumed = page.locator("video").evaluate("""video => {
+        Object.defineProperty(video, 'currentTime', {value: 0, writable: true});
+        video.dispatchEvent(new Event('loadedmetadata'));
+        return video.currentTime;
+    }""")
+    assert resumed == 55
+    page.keyboard.press("Escape")
+    delete = page.locator(".download-library-actions button.danger")
+    delete.click()
+    delete.click()
+    expect(play).to_have_count(0)
+    assert page.evaluate("key => localStorage.getItem(key)", key) is None
