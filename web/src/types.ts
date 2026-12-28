@@ -1,6 +1,7 @@
 export type Source = {
   name: string;
   language: string;
+  languageGroups?: string[];
   languageGroup: "english" | "vietnamese" | string;
   status: "healthy" | "degraded" | "unavailable" | "unknown" | string;
   failureCode?: string | null;
@@ -20,6 +21,7 @@ export type ProviderCapabilities = {
 export type CatalogAnime = {
   catalogId: number;
   title: string;
+  romajiTitle?: string | null;
   nativeTitle?: string | null;
   description?: string | null;
   coverUrl: string;
@@ -200,6 +202,8 @@ export type EpisodeDownloadState = {
 };
 
 export type PlayerContext = {
+  offline?: boolean;
+  downloadId?: string;
   anime: Anime;
   episode: Episode;
   episodes: Episode[];

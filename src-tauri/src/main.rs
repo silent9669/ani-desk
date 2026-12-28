@@ -1,7 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod captions;
 mod download;
+mod library;
 mod proxy;
+use ani_desk_core::availability::{
+    self, language_group, language_label, normalize_title, AnimeDto, ProviderAvailabilityDto,
+    SourceDto,
+};
 
 use ani_desk_core::catalog::{
     apply_personal_matches, CatalogAnime, CatalogClient, CatalogFilters, CatalogPage,
@@ -12,7 +18,7 @@ use ani_desk_core::db::{Database, DownloadRecord, WatchHistory};
 use ani_desk_core::metadata::MetadataCache;
 use ani_desk_core::player::Player;
 use ani_desk_core::providers::{
-    Anime, Episode, Language, ProviderCapabilities, ProviderRegistry, StreamInfo, Subtitle,
+    Episode, ProviderCapabilities, ProviderRegistry, StreamInfo, Subtitle,
 };
 use anyhow::Context;
 use chrono::Utc;
@@ -39,39 +45,17 @@ struct AppState {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SourceDto {
-    name: String,
-    language: String,
-    language_group: String,
-    status: String,
-    failure_code: Option<String>,
-    capabilities: ProviderCapabilities,
-    website_url: Option<String>,
-    verification_url: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 struct ProviderHealthDto {
     name: String,
     language: String,
     language_group: String,
+    language_groups: Vec<String>,
     status: String,
     failure_code: Option<String>,
     checked_at: Option<String>,
     capabilities: ProviderCapabilities,
     website_url: Option<String>,
     verification_url: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ProviderAvailabilityDto {
-    provider: String,
-    language: String,
-    status: String,
-    failure_code: Option<String>,
-    anime: Option<AnimeDto>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -84,21 +68,6 @@ struct AppErrorDto {
     retryable: bool,
     correlation_id: String,
     technical: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AnimeDto {
-    id: String,
-    catalog_id: Option<i64>,
-    provider: String,
-    title: String,
-    cover_url: String,
-    banner_url: Option<String>,
-    language: String,
-    total_episodes: Option<u32>,
-    synopsis: Option<String>,
-    is_favorite: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -207,7 +176,7 @@ struct ProgressInput {
 }
 
 #[tauri::command]
-async fn list_sources(state: State<'_, AppState>) -> Result<Vec<SourceDto>, AppErrorDto> {
+async fn list_sources(state: State<'_, AppState>) -> Result<Vec<SourceDto>, Box<AppErrorDto>> {
     let health = state.provider_health.read().await.clone();
     Ok(state
         .providers
@@ -215,18 +184,11 @@ async fn list_sources(state: State<'_, AppState>) -> Result<Vec<SourceDto>, AppE
         .iter()
         .map(|provider| {
             let current = health.get(provider.name());
-            SourceDto {
-                name: provider.name().to_string(),
-                language: language_label(provider.language()).to_string(),
-                language_group: language_group(provider.language()).to_string(),
-                status: current
-                    .map(|item| item.status.clone())
-                    .unwrap_or_else(|| "unknown".into()),
-                failure_code: current.and_then(|item| item.failure_code.clone()),
-                capabilities: provider.capabilities(),
-                website_url: provider.website_url().map(str::to_string),
-                verification_url: provider.verification_url().map(str::to_string),
-            }
+            availability::source_dto(
+                provider.as_ref(),
+                current.map_or("unknown", |h| h.status.as_str()),
+                current.and_then(|h| h.failure_code.clone()),
+            )
         })
         .collect())
 }
@@ -234,7 +196,7 @@ async fn list_sources(state: State<'_, AppState>) -> Result<Vec<SourceDto>, AppE
 #[tauri::command]
 async fn list_provider_health(
     state: State<'_, AppState>,
-) -> Result<Vec<ProviderHealthDto>, AppErrorDto> {
+) -> Result<Vec<ProviderHealthDto>, Box<AppErrorDto>> {
     let health = ensure_provider_health(&state, None).await;
     Ok(provider_health_in_registry_order(&state, &health))
 }
@@ -243,7 +205,7 @@ async fn list_provider_health(
 async fn retry_provider_health(
     state: State<'_, AppState>,
     provider: Option<String>,
-) -> Result<Vec<ProviderHealthDto>, AppErrorDto> {
+) -> Result<Vec<ProviderHealthDto>, Box<AppErrorDto>> {
     let health = refresh_provider_health(&state, provider.as_deref()).await;
     Ok(provider_health_in_registry_order(&state, &health))
 }
@@ -268,7 +230,7 @@ async fn open_provider_access(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     provider: String,
-) -> Result<(), AppErrorDto> {
+) -> Result<(), Box<AppErrorDto>> {
     let provider_ref = state.providers.get_provider(&provider).ok_or_else(|| {
         app_error_message(
             "PROVIDER_UNAVAILABLE",
@@ -341,7 +303,7 @@ async fn complete_provider_verification(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     provider: String,
-) -> Result<Vec<ProviderHealthDto>, AppErrorDto> {
+) -> Result<Vec<ProviderHealthDto>, Box<AppErrorDto>> {
     let provider_ref = state
         .providers
         .get_provider(&provider)
@@ -423,7 +385,7 @@ async fn complete_provider_verification(
 }
 
 #[tauri::command]
-async fn get_discovery(state: State<'_, AppState>) -> Result<DiscoveryCatalog, AppErrorDto> {
+async fn get_discovery(state: State<'_, AppState>) -> Result<DiscoveryCatalog, Box<AppErrorDto>> {
     let mut discovery = state
         .catalog
         .discovery()
@@ -438,7 +400,7 @@ async fn get_discovery(state: State<'_, AppState>) -> Result<DiscoveryCatalog, A
 async fn get_genre_catalog(
     state: State<'_, AppState>,
     genre: String,
-) -> Result<Vec<CatalogAnime>, AppErrorDto> {
+) -> Result<Vec<CatalogAnime>, Box<AppErrorDto>> {
     let mut items = state
         .catalog
         .by_genre(genre.trim(), 18)
@@ -452,7 +414,7 @@ async fn get_genre_catalog(
 async fn search_catalog(
     state: State<'_, AppState>,
     query: String,
-) -> Result<Vec<CatalogAnime>, AppErrorDto> {
+) -> Result<Vec<CatalogAnime>, Box<AppErrorDto>> {
     let query = query.trim();
     if query.len() < 2 {
         return Ok(Vec::new());
@@ -472,7 +434,7 @@ async fn get_catalog(
     filters: CatalogFilters,
     sort: String,
     page: u32,
-) -> Result<CatalogPage, AppErrorDto> {
+) -> Result<CatalogPage, Box<AppErrorDto>> {
     let mut result = state
         .catalog
         .catalog(&filters, &sort, page, 24)
@@ -493,120 +455,23 @@ async fn resolve_availability(
     catalog_id: i64,
     title: String,
     language_group_filter: Option<String>,
-) -> Result<Vec<ProviderAvailabilityDto>, AppErrorDto> {
-    let health = ensure_provider_health(&state, None).await;
-    let title_variants = catalog_title_variants(&state, catalog_id, &title).await;
-    let mut availability = Vec::new();
-    let mut tasks = tokio::task::JoinSet::new();
-    let mut provider_order = Vec::new();
-    for provider in state.providers.list_providers() {
-        let group = language_group(provider.language());
-        if language_group_filter
-            .as_deref()
-            .is_some_and(|filter| !filter.eq_ignore_ascii_case(group))
-        {
-            continue;
-        }
-        provider_order.push(provider.name().to_string());
-        let current = health.get(provider.name());
-        if current.is_some_and(|item| item.status == "unavailable") {
-            availability.push(ProviderAvailabilityDto {
-                provider: provider.name().into(),
-                language: language_label(provider.language()).into(),
-                status: "unavailable".into(),
-                failure_code: current.and_then(|item| item.failure_code.clone()),
-                anime: None,
-            });
-            continue;
-        }
-
-        let provider = provider.clone();
-        let title = title.clone();
-        let title_variants = title_variants.clone();
-        tasks.spawn(async move {
-            let name = provider.name().to_string();
-            let language = provider.language();
-            let search = async {
-                if matches!(name.as_str(), "AnimeVietSub" | "AnimeTVN" | "Niniyo") {
-                    Some(Anime {
-                        id: catalog_id.to_string(),
-                        provider: name.clone(),
-                        title: title.clone(),
-                        cover_url: String::new(),
-                        banner_url: None,
-                        language,
-                        total_episodes: None,
-                        synopsis: None,
-                    })
-                } else {
-                    let mut candidates = Vec::new();
-                    for variant in &title_variants {
-                        if let Ok(items) = provider.search(variant).await {
-                            candidates.extend(items);
-                        }
-                    }
-                    best_title_match(candidates, &title_variants)
-                }
-            };
-            let result = tokio::time::timeout(std::time::Duration::from_secs(8), search).await;
-            let (anime, failure_code) = match result {
-                Ok(anime) => {
-                    let missing = anime.is_none();
-                    (anime, missing.then(|| "TITLE_NOT_AVAILABLE".into()))
-                }
-                Err(_) => (None, Some("NETWORK_TIMEOUT".into())),
-            };
-            ProviderAvailabilityDto {
-                provider: name,
-                language: language_label(language).into(),
-                status: if anime.is_some() {
-                    "available"
-                } else {
-                    "unavailable"
-                }
-                .into(),
-                failure_code,
-                anime: anime.map(|item| map_anime(item, false, Some(catalog_id))),
-            }
-        });
-    }
-
-    while let Some(result) = tasks.join_next().await {
-        if let Ok(item) = result {
-            availability.push(item);
-        }
-    }
-    availability.sort_by_key(|item| {
-        provider_order
-            .iter()
-            .position(|provider| provider == &item.provider)
-            .unwrap_or(usize::MAX)
-    });
-    Ok(availability)
-}
-
-async fn catalog_title_variants(state: &AppState, catalog_id: i64, title: &str) -> Vec<String> {
-    let mut variants = Vec::new();
-    push_title_variant(&mut variants, title);
-    if let Ok(items) = state.catalog.by_ids(&[catalog_id]).await {
-        if let Some(item) = items.into_iter().next() {
-            push_title_variant(&mut variants, &item.title);
-            if let Some(native) = item.native_title {
-                push_title_variant(&mut variants, &native);
-            }
-        }
-    }
-    for alias in fixed_title_aliases(title) {
-        push_title_variant(&mut variants, alias);
-    }
-    variants
+    aliases: Option<Vec<String>>,
+) -> Result<Vec<ProviderAvailabilityDto>, Box<AppErrorDto>> {
+    Ok(availability::resolve(
+        &state.providers,
+        catalog_id,
+        &title,
+        aliases.as_deref().unwrap_or_default(),
+        language_group_filter.as_deref(),
+    )
+    .await)
 }
 
 #[tauri::command]
 async fn get_continue_watching(
     state: State<'_, AppState>,
     limit: Option<usize>,
-) -> Result<Vec<WatchHistoryDto>, AppErrorDto> {
+) -> Result<Vec<WatchHistoryDto>, Box<AppErrorDto>> {
     state
         .db
         .get_continue_watching(limit.unwrap_or(20))
@@ -619,7 +484,7 @@ async fn get_continue_watching(
 async fn get_my_list(
     state: State<'_, AppState>,
     limit: Option<usize>,
-) -> Result<Vec<FavoriteDto>, AppErrorDto> {
+) -> Result<Vec<FavoriteDto>, Box<AppErrorDto>> {
     state
         .db
         .get_favorites(limit.unwrap_or(100))
@@ -646,7 +511,7 @@ async fn search_source(
     state: State<'_, AppState>,
     source: String,
     query: String,
-) -> Result<Vec<AnimeDto>, AppErrorDto> {
+) -> Result<Vec<AnimeDto>, Box<AppErrorDto>> {
     let query = query.trim().to_string();
     if query.len() < 2 {
         return Ok(Vec::new());
@@ -667,14 +532,14 @@ async fn search_source(
         })?;
 
     let results = provider
-        .search(&query)
+        .timed_search(&query)
         .await
         .map_err(|error| provider_error("search", &source, error))?;
     let mut mapped = Vec::with_capacity(results.len());
     for anime in results {
         let key = anime_key(&anime.provider, &anime.id);
         let is_favorite = state.db.is_favorite(&key).await.unwrap_or(false);
-        mapped.push(map_anime(anime, is_favorite, None));
+        mapped.push(availability::map_anime(anime, is_favorite, None));
     }
 
     Ok(mapped)
@@ -686,7 +551,7 @@ async fn get_anime_details(
     provider: String,
     anime_id: String,
     title: String,
-) -> Result<AnimeDetailsDto, AppErrorDto> {
+) -> Result<AnimeDetailsDto, Box<AppErrorDto>> {
     let mut details = AnimeDetailsDto::default();
 
     if let Some(provider_ref) = state.providers.get_provider(&provider).cloned() {
@@ -743,7 +608,7 @@ async fn get_episodes(
     state: State<'_, AppState>,
     provider: String,
     anime_id: String,
-) -> Result<Vec<EpisodeDto>, AppErrorDto> {
+) -> Result<Vec<EpisodeDto>, Box<AppErrorDto>> {
     let provider_ref = state
         .providers
         .get_provider(&provider)
@@ -759,7 +624,7 @@ async fn get_episodes(
         })?;
 
     provider_ref
-        .get_episodes(&anime_id)
+        .episodes_for(&anime_id)
         .await
         .map(|episodes| episodes.into_iter().map(map_episode).collect())
         .map_err(|error| provider_error("episodes", &provider, error))
@@ -770,9 +635,9 @@ async fn prepare_playback(
     state: State<'_, AppState>,
     provider: String,
     episode_id: String,
-) -> Result<PlaybackDto, AppErrorDto> {
+) -> Result<PlaybackDto, Box<AppErrorDto>> {
     let stream = resolve_stream(&state, &provider, &episode_id).await?;
-    let stream_kind = playback_stream_kind(&stream.video_url).to_string();
+    let stream_kind = ani_desk_core::media::stream_kind(&stream.video_url, "").to_string();
     let session = state
         .proxy
         .create_session(&stream)
@@ -781,10 +646,10 @@ async fn prepare_playback(
 
     Ok(PlaybackDto {
         session_id: session.session_id,
-        playback_url: session.playback_url,
-        original_url: stream.video_url,
+        playback_url: session.playback_url.clone(),
+        original_url: session.playback_url.clone(),
         stream_kind,
-        subtitles: stream.subtitles.into_iter().map(map_subtitle).collect(),
+        subtitles: session.subtitles.into_iter().map(map_subtitle).collect(),
         qualities: stream.qualities,
         can_fallback_to_mpv: true,
     })
@@ -796,10 +661,10 @@ async fn download_episode(
     state: State<'_, AppState>,
     request: DownloadRequest,
     on_event: Channel<DownloadEvent>,
-) -> Result<DownloadResult, AppErrorDto> {
+) -> Result<DownloadResult, Box<AppErrorDto>> {
     let provider = request.provider.clone();
     let stream = resolve_stream(&state, &provider, &request.episode_id).await?;
-    let result = download::download_episode(&app, &stream, &request, &on_event)
+    let result = download::download_episode(&app, &state.proxy, &stream, &request, &on_event)
         .await
         .map_err(|error| app_error("DOWNLOAD_FAILED", "download", Some(&provider), error, true))?;
     let record = DownloadRecord {
@@ -808,7 +673,11 @@ async fn download_episode(
         anime_id: request.anime_id,
         anime_title: request.anime_title,
         cover_url: request.cover_url,
-        episode_id: request.episode_id,
+        episode_id: if provider == "Direct" {
+            result.id.clone()
+        } else {
+            request.episode_id
+        },
         episode_number: request.episode_number,
         episode_title: request.episode_title,
         file_path: result.file_path.clone(),
@@ -846,7 +715,7 @@ async fn download_episode(
 async fn list_downloads(
     state: State<'_, AppState>,
     limit: Option<usize>,
-) -> Result<Vec<DownloadRecordDto>, AppErrorDto> {
+) -> Result<Vec<DownloadRecordDto>, Box<AppErrorDto>> {
     let records = state
         .db
         .get_downloads(limit.unwrap_or(500).min(2_000))
@@ -863,11 +732,47 @@ async fn list_downloads(
 }
 
 #[tauri::command]
+async fn prepare_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<PlaybackDto, Box<AppErrorDto>> {
+    let record = get_download_record(&state, &id).await?;
+    let path = download::validated_registered_path(&app, &record.file_path)
+        .await
+        .map_err(|e| app_error("DOWNLOAD_FILE_UNAVAILABLE", "downloads", None, e, false))?;
+    if !path.is_file() {
+        return Err(app_error_message(
+            "DOWNLOAD_FILE_UNAVAILABLE",
+            "downloads",
+            None,
+            "File missing",
+            false,
+        ));
+    }
+    let captions = download::saved_captions(&path).await;
+    let session = state
+        .proxy
+        .local(path, captions)
+        .await
+        .map_err(|e| app_error("PROXY_FAILED", "downloads", None, e, true))?;
+    Ok(PlaybackDto {
+        session_id: session.session_id,
+        playback_url: session.playback_url.clone(),
+        original_url: session.playback_url,
+        stream_kind: "native".into(),
+        subtitles: session.subtitles.into_iter().map(map_subtitle).collect(),
+        qualities: vec![],
+        can_fallback_to_mpv: true,
+    })
+}
+
+#[tauri::command]
 async fn open_download(
     app: AppHandle,
     state: State<'_, AppState>,
     id: String,
-) -> Result<(), AppErrorDto> {
+) -> Result<(), Box<AppErrorDto>> {
     let record = get_download_record(&state, &id).await?;
     let path = download::validated_registered_path(&app, &record.file_path)
         .await
@@ -890,7 +795,7 @@ async fn reveal_download(
     app: AppHandle,
     state: State<'_, AppState>,
     id: String,
-) -> Result<(), AppErrorDto> {
+) -> Result<(), Box<AppErrorDto>> {
     let record = get_download_record(&state, &id).await?;
     let path = download::validated_registered_path(&app, &record.file_path)
         .await
@@ -913,7 +818,7 @@ async fn delete_download(
     app: AppHandle,
     state: State<'_, AppState>,
     id: String,
-) -> Result<(), AppErrorDto> {
+) -> Result<(), Box<AppErrorDto>> {
     let record = get_download_record(&state, &id).await?;
     let path = download::validated_registered_path(&app, &record.file_path)
         .await
@@ -923,6 +828,9 @@ async fn delete_download(
             .await
             .map_err(|error| app_error("DOWNLOAD_DELETE_FAILED", "downloads", None, error, true))?;
     }
+    for (_, sub) in download::saved_captions(&path).await {
+        let _ = tokio::fs::remove_file(sub).await;
+    }
     state
         .db
         .remove_download(&id)
@@ -930,7 +838,10 @@ async fn delete_download(
         .map_err(|error| app_error("DATABASE_ERROR", "downloads", None, error, true))
 }
 
-async fn get_download_record(state: &AppState, id: &str) -> Result<DownloadRecord, AppErrorDto> {
+async fn get_download_record(
+    state: &AppState,
+    id: &str,
+) -> Result<DownloadRecord, Box<AppErrorDto>> {
     state
         .db
         .get_download(id)
@@ -1009,33 +920,52 @@ fn open_path(path: &Path, reveal: bool) -> anyhow::Result<()> {
 async fn open_in_mpv(
     state: State<'_, AppState>,
     provider: String,
-    episode_id: String,
+    session_id: String,
     start_time: Option<u64>,
-) -> Result<(), AppErrorDto> {
-    let stream = resolve_stream(&state, &provider, &episode_id).await?;
-    Player::new()
-        .start_detached(
-            &stream.video_url,
-            &stream.subtitles,
-            &stream.headers,
+) -> Result<(), Box<AppErrorDto>> {
+    let playback = state.proxy.playback(&session_id).await.ok_or_else(|| {
+        app_error_message(
+            "PLAYER_LAUNCH_FAILED",
+            "player",
+            Some(&provider),
+            "Playback session expired",
+            true,
+        )
+    })?;
+    tokio::task::spawn_blocking(move || {
+        Player::new().start_detached(
+            &playback.playback_url,
+            &playback.subtitles,
+            &HashMap::new(),
             start_time,
         )
-        .map_err(|error| {
-            app_error(
-                "PLAYER_LAUNCH_FAILED",
-                "player",
-                Some(&provider),
-                error,
-                true,
-            )
-        })
+    })
+    .await
+    .map_err(|error| {
+        app_error(
+            "PLAYER_LAUNCH_FAILED",
+            "player",
+            Some(&provider),
+            error,
+            true,
+        )
+    })?
+    .map_err(|error| {
+        app_error(
+            "PLAYER_LAUNCH_FAILED",
+            "player",
+            Some(&provider),
+            error,
+            true,
+        )
+    })
 }
 
 #[tauri::command]
 async fn save_progress(
     state: State<'_, AppState>,
     progress: ProgressInput,
-) -> Result<(), AppErrorDto> {
+) -> Result<(), Box<AppErrorDto>> {
     let history = WatchHistory {
         anime_id: progress.anime_id,
         catalog_id: progress.catalog_id,
@@ -1057,7 +987,10 @@ async fn save_progress(
 }
 
 #[tauri::command]
-async fn add_to_my_list(state: State<'_, AppState>, anime: AnimeInput) -> Result<(), AppErrorDto> {
+async fn add_to_my_list(
+    state: State<'_, AppState>,
+    anime: AnimeInput,
+) -> Result<(), Box<AppErrorDto>> {
     let key = anime_key(&anime.provider, &anime.id);
     state
         .db
@@ -1076,7 +1009,7 @@ async fn add_to_my_list(state: State<'_, AppState>, anime: AnimeInput) -> Result
 async fn remove_from_my_list(
     state: State<'_, AppState>,
     anime_id: String,
-) -> Result<(), AppErrorDto> {
+) -> Result<(), Box<AppErrorDto>> {
     state
         .db
         .remove_favorite(&anime_id)
@@ -1088,7 +1021,7 @@ async fn remove_from_my_list(
 async fn remove_continue_watching(
     state: State<'_, AppState>,
     anime_id: String,
-) -> Result<(), AppErrorDto> {
+) -> Result<(), Box<AppErrorDto>> {
     state
         .db
         .remove_from_continue_watching(&anime_id)
@@ -1100,7 +1033,18 @@ async fn resolve_stream(
     state: &AppState,
     provider: &str,
     episode_id: &str,
-) -> Result<StreamInfo, AppErrorDto> {
+) -> Result<StreamInfo, Box<AppErrorDto>> {
+    if provider == "Direct" {
+        return library::direct(episode_id).await.map_err(|_| {
+            app_error_message(
+                "INVALID_STREAM",
+                "stream",
+                None,
+                "Use a public HTTPS video URL",
+                false,
+            )
+        });
+    }
     let provider_ref = state
         .providers
         .get_provider(provider)
@@ -1116,24 +1060,9 @@ async fn resolve_stream(
         })?;
 
     provider_ref
-        .get_stream_url(episode_id)
+        .resolve_stream(episode_id)
         .await
         .map_err(|error| provider_error("stream", provider, error))
-}
-
-fn map_anime(anime: Anime, is_favorite: bool, catalog_id: Option<i64>) -> AnimeDto {
-    AnimeDto {
-        id: anime.id,
-        catalog_id,
-        provider: anime.provider,
-        title: anime.title,
-        cover_url: anime.cover_url,
-        banner_url: anime.banner_url,
-        language: language_label(anime.language).to_string(),
-        total_episodes: anime.total_episodes,
-        synopsis: anime.synopsis,
-        is_favorite,
-    }
 }
 
 fn map_episode(episode: Episode) -> EpisodeDto {
@@ -1167,129 +1096,6 @@ fn map_subtitle(subtitle: Subtitle) -> SubtitleDto {
     }
 }
 
-fn playback_stream_kind(url: &str) -> &'static str {
-    let lowercase = url.to_ascii_lowercase();
-    if lowercase.contains(".m3u8") {
-        "hls"
-    } else if lowercase.contains(".mpd") {
-        "dash"
-    } else {
-        "native"
-    }
-}
-
-fn language_label(language: Language) -> &'static str {
-    match language {
-        Language::English => "English",
-        Language::Vietnamese => "Vietnamese",
-    }
-}
-
-fn language_group(language: Language) -> &'static str {
-    match language {
-        Language::English => "english",
-        Language::Vietnamese => "vietnamese",
-    }
-}
-
-fn best_title_match(items: Vec<Anime>, title_variants: &[String]) -> Option<Anime> {
-    let mut scored = items
-        .into_iter()
-        .map(|item| (best_title_score(&item.title, title_variants), item))
-        .filter(|(score, _)| *score >= 300)
-        .collect::<Vec<_>>();
-    scored.sort_by_key(|(score, item)| {
-        (
-            std::cmp::Reverse(*score),
-            std::cmp::Reverse(item.total_episodes.unwrap_or_default()),
-        )
-    });
-    scored.into_iter().map(|(_, item)| item).next()
-}
-
-fn normalize_title(value: &str) -> String {
-    value
-        .chars()
-        .filter(|character| character.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
-fn title_words(value: &str) -> Vec<String> {
-    value
-        .split(|character: char| !character.is_alphanumeric())
-        .filter(|token| !token.is_empty())
-        .map(|token| token.to_lowercase())
-        .collect()
-}
-
-fn best_title_score(title: &str, variants: &[String]) -> i32 {
-    variants
-        .iter()
-        .map(|variant| title_match_score(title, variant))
-        .max()
-        .unwrap_or(0)
-}
-
-fn title_match_score(title: &str, target: &str) -> i32 {
-    let title_compact = normalize_title(title);
-    let target_compact = normalize_title(target);
-    if title_compact.is_empty() || target_compact.is_empty() {
-        return 0;
-    }
-    if title_compact == target_compact {
-        return 1000;
-    }
-    if title_compact.starts_with(&target_compact) || target_compact.starts_with(&title_compact) {
-        return 760;
-    }
-    if title_compact.contains(&target_compact) || target_compact.contains(&title_compact) {
-        return 620;
-    }
-
-    let words_for_title = title_words(title);
-    let target_words = title_words(target);
-    if words_for_title.is_empty() || target_words.is_empty() {
-        return 0;
-    }
-    let overlap = target_words
-        .iter()
-        .filter(|word| words_for_title.contains(word))
-        .count();
-    let required = target_words.len().min(words_for_title.len());
-    if required > 0 && overlap == required {
-        return 420;
-    }
-    if overlap >= 2 {
-        return 300 + (overlap as i32 * 20);
-    }
-    0
-}
-
-fn push_title_variant(variants: &mut Vec<String>, value: &str) {
-    let trimmed = value.trim().trim_end_matches('.').trim();
-    if trimmed.is_empty() {
-        return;
-    }
-    if !variants
-        .iter()
-        .any(|existing| normalize_title(existing) == normalize_title(trimmed))
-    {
-        variants.push(trimmed.to_string());
-    }
-}
-
-fn fixed_title_aliases(title: &str) -> Vec<&'static str> {
-    match normalize_title(title).as_str() {
-        "yourname" | "kiminonawa" => vec!["Your Name", "Kimi no Na wa"],
-        "caseclosed" | "detectiveconan" | "meitanteiconan" => {
-            vec!["Case Closed", "Detective Conan", "Meitantei Conan"]
-        }
-        "onepiece" | "daohaitac" | "đảohảitặc" => vec!["One Piece", "Đảo Hải Tặc"],
-        _ => Vec::new(),
-    }
-}
-
 fn anime_key(provider: &str, anime_id: &str) -> String {
     format!("{}:{}", provider, anime_id)
 }
@@ -1303,7 +1109,11 @@ fn non_empty(value: String) -> Option<String> {
     }
 }
 
-fn provider_error(operation: &str, provider: &str, error: impl std::fmt::Display) -> AppErrorDto {
+fn provider_error(
+    operation: &str,
+    provider: &str,
+    error: impl std::fmt::Display,
+) -> Box<AppErrorDto> {
     let technical = error.to_string();
     let lower = technical.to_ascii_lowercase();
     let code = if lower.contains("need_captcha") || lower.contains("captcha") {
@@ -1330,9 +1140,9 @@ fn app_error(
     provider: Option<&str>,
     error: impl std::fmt::Display,
     retryable: bool,
-) -> AppErrorDto {
+) -> Box<AppErrorDto> {
     let technical = sanitize_technical(&error.to_string());
-    AppErrorDto {
+    Box::new(AppErrorDto {
         code: code.into(),
         message: user_error_message(code).into(),
         provider: provider.map(str::to_string),
@@ -1340,7 +1150,7 @@ fn app_error(
         retryable,
         correlation_id: Uuid::new_v4().to_string(),
         technical: (!technical.is_empty()).then_some(technical),
-    }
+    })
 }
 
 fn app_error_message(
@@ -1349,7 +1159,7 @@ fn app_error_message(
     provider: Option<&str>,
     message: &str,
     retryable: bool,
-) -> AppErrorDto {
+) -> Box<AppErrorDto> {
     let mut error = app_error(code, operation, provider, message, retryable);
     error.message = message.into();
     error
@@ -1502,9 +1312,12 @@ async fn refresh_provider_health(
             let name = provider.name().to_string();
             let language = provider.language();
             let capabilities = provider.capabilities();
-            let result = provider.health_check().await;
+            let result = availability::check_health(provider.as_ref()).await;
             let (status, failure_code) = match result {
-                Ok(()) => ("healthy".to_string(), None),
+                Ok(availability::ProbeStatus::Healthy) => ("healthy".to_string(), None),
+                Ok(availability::ProbeStatus::TimedOut) => {
+                    ("degraded".to_string(), Some("NETWORK_TIMEOUT".to_string()))
+                }
                 Err(error) => {
                     let classified = provider_error("health", &name, error);
                     ("unavailable".to_string(), Some(classified.code))
@@ -1514,6 +1327,7 @@ async fn refresh_provider_health(
                 name,
                 language: language_label(language).into(),
                 language_group: language_group(language).into(),
+                language_groups: availability::language_groups(provider.as_ref()),
                 status,
                 failure_code,
                 checked_at: Some(Utc::now().to_rfc3339()),
@@ -1535,6 +1349,35 @@ async fn refresh_provider_health(
         health.insert(item.name.clone(), item);
     }
     health.clone()
+}
+
+#[tauri::command]
+fn sync_toolbar(
+    window: tauri::WebviewWindow,
+    index: i32,
+    hidden: bool,
+    downloads: u32,
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        extern "C" {
+            fn ani_update_toolbar(
+                web: *mut std::ffi::c_void,
+                index: i32,
+                hidden: bool,
+                downloads: u32,
+            );
+        }
+        window
+            .with_webview(move |view| {
+                // Tauri invokes this closure on the main thread with a live WKWebView.
+                unsafe { ani_update_toolbar(view.inner(), index, hidden, downloads) }
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (window, index, hidden, downloads);
+    Ok(())
 }
 
 fn main() {
@@ -1570,6 +1413,9 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            sync_toolbar,
+            library::read_feed,
+            captions::translate_captions,
             list_sources,
             list_provider_health,
             retry_provider_health,
@@ -1586,6 +1432,7 @@ fn main() {
             get_anime_details,
             get_episodes,
             prepare_playback,
+            prepare_download,
             download_episode,
             list_downloads,
             open_download,

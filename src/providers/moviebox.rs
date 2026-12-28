@@ -194,6 +194,8 @@ impl MovieBoxProvider {
                     return None;
                 }
                 Some(Anime {
+                    alt_title: None,
+                    anilist_id: None,
                     id,
                     provider: "MovieBox".into(),
                     title,
@@ -253,6 +255,8 @@ impl AnimeProvider for MovieBoxProvider {
             .as_str()
             .context("MovieBox details returned no title")?;
         Ok(Some(Anime {
+            alt_title: None,
+            anilist_id: None,
             id: anime_id.to_string(),
             provider: self.name().into(),
             title: title.to_string(),

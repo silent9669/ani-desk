@@ -1,10 +1,16 @@
 pub mod allanime;
 pub mod animegg;
+pub mod animehay;
 pub mod animevietsub;
+pub mod anizone;
+pub mod commons;
 pub mod hianime;
 pub mod kkphim;
+pub mod miruro;
 pub mod moviebox;
 pub mod ophim;
+pub mod peertube;
+pub mod vsmov;
 
 use crate::config::Config;
 use anyhow::Result;
@@ -36,6 +42,10 @@ impl Default for ProviderCapabilities {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Anime {
+    #[serde(default)]
+    pub alt_title: Option<String>,
+    #[serde(default)]
+    pub anilist_id: Option<i64>,
     pub id: String,
     pub provider: String,
     pub title: String,
@@ -83,11 +93,80 @@ impl std::fmt::Display for Language {
     }
 }
 
+impl Anime {
+    pub fn new(
+        provider: &str,
+        language: Language,
+        id: impl Into<String>,
+        title: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            provider: provider.into(),
+            title: title.into(),
+            language,
+            cover_url: String::new(),
+            banner_url: None,
+            total_episodes: None,
+            synopsis: None,
+            alt_title: None,
+            anilist_id: None,
+        }
+    }
+}
+
+impl Episode {
+    pub fn new(id: impl Into<String>, number: u32) -> Self {
+        Self {
+            id: id.into(),
+            number,
+            title: None,
+            thumbnail: None,
+        }
+    }
+}
+
 #[async_trait]
 pub trait AnimeProvider: Send + Sync {
     fn name(&self) -> &str;
     fn language(&self) -> Language;
     fn supported_languages(&self) -> Vec<String>;
+    fn supports(&self, language: Language) -> bool {
+        let code = match language {
+            Language::English => "en",
+            Language::Vietnamese => "vi",
+        };
+        language == self.language()
+            || self
+                .supported_languages()
+                .iter()
+                .any(|item| item.eq_ignore_ascii_case(code))
+    }
+    async fn timed_search(&self, query: &str) -> Result<Vec<Anime>> {
+        tokio::time::timeout(std::time::Duration::from_secs(14), self.search(query))
+            .await
+            .map_err(|_| anyhow::anyhow!("Source search timed out"))?
+    }
+    async fn episodes_for(&self, id: &str) -> Result<Vec<Episode>> {
+        tokio::time::timeout(std::time::Duration::from_secs(18), self.get_episodes(id))
+            .await
+            .map_err(|_| anyhow::anyhow!("Episode list timed out"))?
+    }
+
+    async fn resolve_stream(&self, episode_id: &str) -> Result<StreamInfo> {
+        let stream = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            self.get_stream_url(episode_id),
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("Stream timed out"))??;
+        let url = url::Url::parse(&stream.video_url)?;
+        anyhow::ensure!(
+            matches!(url.scheme(), "http" | "https") && url.has_host(),
+            "Expected an HTTP video stream"
+        );
+        Ok(stream)
+    }
     fn website_url(&self) -> Option<&'static str> {
         None
     }
@@ -124,8 +203,13 @@ impl ProviderRegistry {
     pub fn new(config: &Config) -> Self {
         let mut providers: Vec<Arc<dyn AnimeProvider>> = Vec::new();
 
-        // --- English Sources ---
-        // 1. AllAnime (Anime & Films)
+        if config.sources.miruro {
+            providers.push(Arc::new(miruro::Miruro::new()));
+        }
+        if config.sources.anizone {
+            providers.push(Arc::new(anizone::AniZone::new()));
+        }
+
         if config.sources.allanime {
             providers.push(Arc::new(allanime::AllAnimeProvider::new()));
         }
@@ -138,49 +222,60 @@ impl ProviderRegistry {
             providers.push(Arc::new(moviebox::MovieBoxProvider::new()));
         }
 
-        if config.sources.hianime {
-            providers.push(Arc::new(hianime::HiAnimeProvider::new()));
+        // Older ani-tui configs can enable HiAnime. Its desktop stub has
+        // no search or playback implementation, so do not list it as usable.
+
+        if config.sources.animehay {
+            providers.push(Arc::new(animehay::AnimeHay::new()));
+        }
+        if config.sources.vsmov {
+            providers.push(Arc::new(vsmov::VsMov::new()));
         }
 
-        // --- Vietnamese Sources ---
-        // 2. KKPhim
         if config.sources.kkphim {
             providers.push(Arc::new(kkphim::KkphimProvider::new()));
         }
 
-        // 3. OPhim
         if config.sources.ophim {
             providers.push(Arc::new(ophim::OphimProvider::new()));
         }
 
+        if config.sources.peertube {
+            providers.push(Arc::new(peertube::PeerTube::community()));
+        }
+        if config.sources.blender {
+            providers.push(Arc::new(peertube::PeerTube::blender()));
+        }
+        if config.sources.commons {
+            providers.push(Arc::new(commons::Commons::default()));
+        }
         Self { providers }
     }
 
     pub async fn search_all(&self, query: &str) -> Result<Vec<Anime>> {
-        let mut all_results = Vec::new();
-
-        for provider in &self.providers {
-            if let Ok(mut results) = provider.search(query).await {
-                all_results.append(&mut results);
-            }
-        }
-
-        Ok(all_results)
+        self.search_filtered(query, &[Language::English, Language::Vietnamese])
+            .await
     }
-
     pub async fn search_filtered(&self, query: &str, languages: &[Language]) -> Result<Vec<Anime>> {
-        let mut all_results = Vec::new();
-
-        for provider in &self.providers {
-            // Only search providers that match the selected languages
-            if languages.contains(&provider.language()) {
-                if let Ok(mut results) = provider.search(query).await {
-                    all_results.append(&mut results);
-                }
+        let mut tasks = tokio::task::JoinSet::new();
+        for (idx, provider) in self.providers.iter().enumerate() {
+            if !provider.capabilities().search
+                || !languages.iter().any(|lang| provider.supports(*lang))
+            {
+                continue;
+            }
+            let provider = provider.clone();
+            let q = query.to_owned();
+            tasks.spawn(async move { (idx, provider.timed_search(&q).await.unwrap_or_default()) });
+        }
+        let mut batches = Vec::new();
+        while let Some(result) = tasks.join_next().await {
+            if let Ok(batch) = result {
+                batches.push(batch);
             }
         }
-
-        Ok(all_results)
+        batches.sort_by_key(|(idx, _)| *idx);
+        Ok(batches.into_iter().flat_map(|(_, shows)| shows).collect())
     }
 
     pub fn get_provider(&self, name: &str) -> Option<&Arc<dyn AnimeProvider>> {
@@ -192,19 +287,25 @@ impl ProviderRegistry {
     }
 }
 
-pub fn parse_episode_number(name: &str) -> u32 {
-    let normalized = name.replace("Tập ", "").replace("Tap ", "");
-    let token = normalized
-        .split(|character: char| !character.is_ascii_digit())
-        .find(|token| !token.is_empty())
-        .unwrap_or("");
-    let mut ep_num = token.parse::<u32>().unwrap_or(0);
-
-    if ep_num == 0 && name.trim().eq_ignore_ascii_case("full") {
-        ep_num = 1;
+/// The episode number in a label such as "Tập 07", "Episode 12" or "Full".
+/// Half episodes ("12.5") are not numbered episodes and give 0.
+pub fn episode_number(label: &str) -> u32 {
+    let label = label.trim();
+    if label.eq_ignore_ascii_case("full") {
+        return 1;
     }
-    ep_num
+    let digits: String = label
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    if digits.contains('.') && !digits.ends_with('.') {
+        return 0;
+    }
+    digits.trim_end_matches('.').parse().unwrap_or(0)
 }
+
+pub use episode_number as parse_episode_number;
 
 #[cfg(test)]
 mod tests {
@@ -213,7 +314,7 @@ mod tests {
 
     #[test]
     fn episode_parser_does_not_merge_decimal_specials() {
-        assert_eq!(parse_episode_number("Tập 1004.5"), 1004);
+        assert_eq!(parse_episode_number("Tập 1004.5"), 0);
         assert_eq!(parse_episode_number("Episode 1167"), 1167);
         assert_eq!(parse_episode_number("Full"), 1);
     }
@@ -232,7 +333,9 @@ mod tests {
             .map(|provider| provider.name())
             .collect::<Vec<_>>();
 
-        assert!(names.contains(&"MovieBox"));
+        for name in ["Miruro", "AniZone", "AnimeHay", "VSMov", "MovieBox"] {
+            assert!(names.contains(&name));
+        }
         assert!(!names.contains(&"AnimeVietSub"));
         assert!(!names.contains(&"AnimeTVN"));
         assert!(!names.contains(&"Niniyo"));

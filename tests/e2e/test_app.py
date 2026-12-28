@@ -14,7 +14,7 @@ def test_t1_dashboard_page_title(mocked_page):
 
 def test_t1_mobile_dashboard_has_no_horizontal_overflow(mobile_mocked_page):
     expect(mobile_mocked_page.locator(".home-command-center")).to_be_visible()
-    expect(mobile_mocked_page.locator(".hero-search-trigger")).to_be_visible()
+    expect(mobile_mocked_page.locator(".app-navigation-items button[aria-label=Search]")).to_be_visible()
     metrics = mobile_mocked_page.evaluate("""() => ({
         viewport: window.innerWidth,
         page: document.documentElement.scrollWidth,
@@ -28,10 +28,10 @@ def test_t1_dashboard_provider_chips_rendered(mocked_page):
     expect(mocked_page.locator(".home-dashboard .provider-chip")).to_have_count(0)
     expect(mocked_page.locator(".content-row:has-text('Trending Now')")).to_be_visible()
     expect(mocked_page.locator(".content-row:has-text('My List')")).to_be_visible()
-    expect(mocked_page.locator(".home-dashboard .content-row")).to_have_count(3)
+    expect(mocked_page.locator(".home-dashboard .content-row")).to_have_count(4)
 
 def test_t1_dashboard_switching_chips(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     languages = mocked_page.locator(".language-switch button")
     expect(languages.nth(0)).to_have_class("active")
     languages.nth(1).click()
@@ -60,13 +60,13 @@ def test_t1_dashboard_hero_section(mocked_page):
     expect(mocked_page.locator(".home-hero")).to_have_count(0)
     expect(mocked_page.locator(".home-command-center")).to_be_visible()
     expect(mocked_page.locator(".home-command-brand")).to_have_count(0)
-    expect(mocked_page.get_by_role("button", name="Watch now")).to_be_visible()
+    expect(mocked_page.get_by_role("button", name="Watch options")).to_be_visible()
     expect(mocked_page.get_by_role("button", name="Choose provider")).to_have_count(0)
 
 
 def test_t1_dashboard_watch_now_prefills_provider_search(mocked_page):
     title = mocked_page.locator(".home-feature-copy h1").inner_text()
-    mocked_page.get_by_role("button", name="Watch now").click()
+    mocked_page.get_by_role("button", name="Watch options").click()
     expect(mocked_page.locator(".search-stage")).to_be_visible()
     expect(mocked_page.locator(".search-input-shell input")).to_have_value(title)
 
@@ -76,15 +76,15 @@ def test_t1_desktop_cinema_feature_uses_trending_only(mocked_page):
     shell = mocked_page.locator(".app-shell")
     expect(shell).to_have_class(re.compile(r"\bedition-desktop\b"))
     expect(mocked_page.locator(".home-feature-copy h1")).to_have_text("One Piece")
-    expect(mocked_page.locator(".home-feature-copy")).to_contain_text("Trending on AniList")
+    expect(mocked_page.locator(".home-feature-copy")).to_contain_text("Featured")
     expect(mocked_page.locator(".home-feature-progress")).to_have_count(0)
-    expect(mocked_page.get_by_role("button", name="Watch now")).to_be_visible()
+    expect(mocked_page.get_by_role("button", name="Watch options")).to_be_visible()
     expect(mocked_page.locator(".app-navigation-provider")).to_have_count(0)
     expect(mocked_page.get_by_role("button", name="Pause featured titles")).to_be_visible()
 
     metrics = mocked_page.evaluate("""() => {
         const hero = document.querySelector('.home-command-center').getBoundingClientRect();
-        const command = document.querySelector('.home-command-actions');
+        const command = document.querySelector('.glass-action');
         const context = document.querySelector('.home-feature-context').getBoundingClientRect();
         const title = document.querySelector('.home-feature-copy h1').getBoundingClientRect();
         const primary = document.querySelector('.home-feature-actions .primary').getBoundingClientRect();
@@ -133,7 +133,7 @@ def test_t1_dashboard_feature_controls_and_shelves_do_not_overlap(mocked_page):
     assert metrics["shelfTop"] >= metrics["heroBottom"]
 
 def test_t1_dashboard_search_button(mocked_page):
-    trigger = mocked_page.locator(".hero-search-trigger")
+    trigger = mocked_page.locator(".app-navigation-items button[aria-label=Search]")
     expect(trigger).to_be_visible()
 
 def test_t1_settings_persist_size_and_vietnamese_font(mocked_page):
@@ -151,14 +151,14 @@ def test_t1_settings_persist_size_and_vietnamese_font(mocked_page):
 def test_t1_dashboard_uses_glass_for_controls_not_artwork(mocked_page):
     style = mocked_page.locator(".home-command-center").evaluate("""node => {
         const value = getComputedStyle(node);
-        const controls = getComputedStyle(node.querySelector('.home-command-actions'));
+        const controls = getComputedStyle(node.querySelector('.glass-action'));
         return {
             radius: parseFloat(value.borderTopLeftRadius),
             artworkBackdrop: value.backdropFilter || value.webkitBackdropFilter,
             controlsBackdrop: controls.backdropFilter || controls.webkitBackdropFilter,
         };
     }""")
-    assert style["radius"] >= 20
+    assert style["radius"] == 0  # edge-to-edge artwork
     assert style["artworkBackdrop"] == "none"
     assert style["controlsBackdrop"] != "none"
 
@@ -222,7 +222,7 @@ def test_t1_dashboard_my_list_nav(mocked_page):
 
 # Search Features (5 tests)
 def test_t1_search_navigation(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     expect(mocked_page.locator(".search-stage")).to_be_visible()
     expect(mocked_page.locator(".search-stage-watermark")).to_be_hidden()
     expect(mocked_page.locator(".search-input-shell input")).to_be_visible()
@@ -230,14 +230,14 @@ def test_t1_search_navigation(mocked_page):
     assert focus == "none"
 
 def test_t1_search_input(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     search_input = mocked_page.locator(".search-input-shell input")
     search_input.fill("Naruto")
     expect(search_input).to_have_value("Naruto")
 
 
 def test_t1_search_preview_uses_one_detailed_backdrop(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -246,21 +246,21 @@ def test_t1_search_preview_uses_one_detailed_backdrop(mocked_page):
     expect(mocked_page.locator(".search-preview .preview-copy h1")).to_be_visible()
 
 def test_t1_search_idle_banner_and_suggestion(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     welcome = mocked_page.locator(".search-welcome")
     expect(welcome).to_be_visible()
-    expect(welcome).to_contain_text("Search AllAnime")
+    expect(welcome).to_contain_text("Search all sources")
     expect(welcome).to_contain_text("Your query stays in place")
     welcome.get_by_role("button", name="One Piece").click()
     expect(mocked_page.locator(".search-input-shell input")).to_have_value("One Piece")
     mocked_page.wait_for_selector(".search-result")
 
 def test_t1_search_provider_chips(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     expect(mocked_page.locator(".search-stage .search-command-panel")).to_be_visible()
     chips = mocked_page.locator(".search-stage .provider-chip")
     expect(chips.first).to_be_visible()
-    expect(chips).to_have_count(3)
+    expect(chips).to_have_count(4)
     expect(mocked_page.locator(".search-stage .provider-chip:has-text('MovieBox')")).to_be_visible()
     spacing_ok = mocked_page.evaluate("""() => {
         const input = document.querySelector('.search-stage .search-input-shell');
@@ -325,11 +325,11 @@ def test_t1_mobile_hosted_login_settings_theme_and_logout(mobile_hosted_page):
         const navigation = document.querySelector('.app-navigation').getBoundingClientRect();
         const lastPanel = document.querySelector('.settings-edit-card:last-child').getBoundingClientRect();
         return {
-            navigationTop: navigation.top,
+            navigationBottom: navigation.bottom, viewport: window.innerHeight,
             lastPanelBottom: lastPanel.bottom,
         };
     }""")
-    assert bottom_metrics["lastPanelBottom"] <= bottom_metrics["navigationTop"]
+    assert bottom_metrics["navigationBottom"] < bottom_metrics["lastPanelBottom"] <= bottom_metrics["viewport"]
 
     mobile_hosted_page.locator(".app-navigation-items button:has-text('Home')").click()
     mobile_hosted_page.get_by_role("button", name="Sign out family-admin").click()
@@ -393,7 +393,7 @@ def test_t1_hosted_admin_creates_user_and_resets_password(hosted_page):
 
 def test_t1_narrow_mobile_search_scrolls_without_overlap(mobile_mocked_page):
     mobile_mocked_page.set_viewport_size({"width": 330, "height": 715})
-    mobile_mocked_page.locator(".hero-search-trigger").click()
+    mobile_mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     expect(mobile_mocked_page.locator(".search-welcome")).to_be_visible()
     expect(mobile_mocked_page.locator(".search-suggestions")).to_be_visible()
     expect(mobile_mocked_page.locator(".search-welcome-provider")).to_be_visible()
@@ -419,7 +419,7 @@ def test_t1_narrow_mobile_search_scrolls_without_overlap(mobile_mocked_page):
     assert metrics["suggestionsBottom"] <= metrics["providerTop"]
 
 def test_t1_search_results_pane(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     results = mocked_page.locator(".search-result")
@@ -427,7 +427,7 @@ def test_t1_search_results_pane(mocked_page):
     expect(results.first).to_contain_text("Naruto Shippuden")
 
 def test_t1_search_preview_pane(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -435,7 +435,7 @@ def test_t1_search_preview_pane(mocked_page):
     expect(mocked_page.locator(".search-preview h1")).to_have_text("Naruto Shippuden")
 
 def test_t1_search_preview_exposes_download_entry(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -445,7 +445,7 @@ def test_t1_search_preview_exposes_download_entry(mocked_page):
     expect(mocked_page.locator(".detail-page")).to_be_visible()
 
 def test_t1_mobile_search_uses_results_then_preview(mobile_mocked_page):
-    mobile_mocked_page.locator(".hero-search-trigger").click()
+    mobile_mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mobile_mocked_page.locator(".search-input-shell input").fill("Naruto")
     mobile_mocked_page.wait_for_selector(".search-result")
 
@@ -468,7 +468,7 @@ def test_t1_mobile_search_uses_results_then_preview(mobile_mocked_page):
 
 def test_t1_search_has_internal_results_scroll_only(mocked_page):
     mocked_page.set_viewport_size({"width": 1440, "height": 900})
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     page_scroll = mocked_page.evaluate("() => document.documentElement.scrollHeight <= window.innerHeight && document.body.scrollHeight <= window.innerHeight")
@@ -480,7 +480,7 @@ def test_t1_search_has_internal_results_scroll_only(mocked_page):
 # Episode Page Features (5 tests)
 def test_t1_episode_page_open(mocked_page):
     mocked_page.set_viewport_size({"width": 1440, "height": 900})
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -496,19 +496,19 @@ def test_t1_episode_page_open(mocked_page):
         const back = document.querySelector('.detail-back-button').getBoundingClientRect();
         const detail = document.querySelector('.detail-chooser-grid').getBoundingClientRect();
         return {
-            navigationRight: navigation.right,
-            rangeLeft: range.left,
-            backLeft: back.left,
+            navigationBottom: navigation.bottom,
+            rangeTop: range.top,
+            backTop: back.top,
             detailRight: detail.right,
             viewport: window.innerWidth,
         };
     }""")
-    assert geometry["rangeLeft"] >= geometry["navigationRight"] + 8
-    assert geometry["backLeft"] >= geometry["navigationRight"]
+    assert geometry["rangeTop"] >= geometry["navigationBottom"] + 8
+    assert geometry["backTop"] >= geometry["navigationBottom"]
     assert geometry["detailRight"] <= geometry["viewport"]
 
 def test_t1_episode_list_visibility(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -518,7 +518,7 @@ def test_t1_episode_list_visibility(mocked_page):
     expect(episodes.first).to_be_visible()
 
 def test_t1_mobile_episode_picker_is_single_column(mobile_mocked_page):
-    mobile_mocked_page.locator(".hero-search-trigger").click()
+    mobile_mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mobile_mocked_page.locator(".search-input-shell input").fill("Naruto")
     mobile_mocked_page.wait_for_selector(".search-result")
     mobile_mocked_page.locator(".search-result").first.click()
@@ -549,7 +549,7 @@ def test_t1_mobile_episode_picker_is_single_column(mobile_mocked_page):
     assert metrics["thumbWidth"] <= 56.1
 
 def test_t1_episode_search_filter(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -564,7 +564,7 @@ def test_t1_episode_search_filter(mocked_page):
     expect(eps.first.locator("strong")).to_have_text("Episode 12")
 
 def test_t1_episode_sort_order(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -577,7 +577,7 @@ def test_t1_episode_sort_order(mocked_page):
     expect(mocked_page.locator(".episode-list-row").first.locator("strong")).to_have_text("Episode 50")
 
 def test_t1_episode_jump_input(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -592,7 +592,7 @@ def test_t1_episode_jump_input(mocked_page):
     expect(mocked_page.locator(".episode-jump")).to_have_count(0)
 
 def test_t1_episode_detail_page_back(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -602,7 +602,7 @@ def test_t1_episode_detail_page_back(mocked_page):
     expect(mocked_page.locator(".search-stage")).to_be_visible()
 
 def test_t1_episode_download_completes_without_opening_player(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -622,7 +622,8 @@ def test_t1_episode_download_completes_without_opening_player(mocked_page):
 
     mocked_page.locator(".detail-back-button").click()
     mocked_page.locator(".search-command-panel button[aria-label='Back']").click()
-    mocked_page.get_by_role("button", name="Downloads 1").click()
+    expect(mocked_page.locator(".app-navigation [aria-label=Downloads] b")).to_have_text("1")
+    mocked_page.get_by_role("button", name="Downloads").click()
     expect(mocked_page.locator(".downloads-page")).to_be_visible()
     expect(mocked_page.locator(".download-library-row")).to_have_count(1)
     expect(mocked_page.locator(".download-library-row")).to_contain_text("Naruto Shippuden")
@@ -633,7 +634,7 @@ def test_t1_episode_download_completes_without_opening_player(mocked_page):
     expect(mocked_page.locator(".download-library-row")).to_have_count(0)
 
 def test_t1_episode_download_keyboard_does_not_start_playback(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -645,7 +646,7 @@ def test_t1_episode_download_keyboard_does_not_start_playback(mocked_page):
     expect(mocked_page.locator("video")).to_have_count(0)
 
 def test_t1_episode_action_columns_are_fixed(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -674,7 +675,7 @@ def test_t1_liquid_glass_command_center_blur(mocked_page):
     expect(command_center).to_be_visible()
 
 def test_t1_liquid_glass_detail_page_styling(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -734,7 +735,6 @@ def test_t1_platform_unsupported_browser(mocked_page):
 # --- TIER 2 TESTS (30 Tests) ---
 
 # Dashboard Edge Cases (5 tests)
-@pytest.mark.xfail(reason="Depends on live provider availability in CI", strict=False)
 def test_t2_dashboard_no_providers(mocked_page):
     # Setup state to simulate empty sources
     mocked_page.evaluate("""() => {
@@ -744,10 +744,11 @@ def test_t2_dashboard_no_providers(mocked_page):
     }""")
     mocked_page.reload()
     mocked_page.wait_for_selector(".app-container, #root")
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result", timeout=60000)
     expect(mocked_page.locator(".availability-strip .provider-chip")).to_have_count(0)
+    expect(mocked_page.locator(".availability-strip [role=status]")).to_contain_text("No providers enabled")
     expect(mocked_page.locator(".language-switch")).to_be_visible()
 
 def test_t2_dashboard_empty_continue_watching(mocked_page):
@@ -759,8 +760,8 @@ def test_t2_dashboard_empty_continue_watching(mocked_page):
     mocked_page.reload()
     mocked_page.wait_for_selector(".app-container, #root")
     shelf = mocked_page.locator(".content-row:has-text('Continue Watching')")
-    expect(shelf).to_be_visible()
-    expect(shelf.locator(".shelf-empty-card")).to_be_visible()
+    expect(mocked_page.locator(".catalog-row").first).to_be_visible()
+    expect(shelf).to_have_count(0)
 
 def test_t2_dashboard_empty_my_list(mocked_page):
     mocked_page.evaluate("""() => {
@@ -771,8 +772,7 @@ def test_t2_dashboard_empty_my_list(mocked_page):
     mocked_page.reload()
     mocked_page.wait_for_selector(".app-container, #root")
     my_list = mocked_page.locator(".home-dashboard .content-row:has-text('My List')")
-    expect(my_list).to_be_visible()
-    expect(my_list.locator(".shelf-empty-card")).to_contain_text("Your list is empty")
+    expect(my_list).to_have_count(0)
     expect(mocked_page.locator(".content-row:has-text('Trending Now')")).to_be_visible()
 
 def test_t2_dashboard_long_anime_title(mocked_page):
@@ -798,26 +798,26 @@ def test_t2_dashboard_invalid_image_fallback(mocked_page):
 
 # Search Edge Cases (5 tests)
 def test_t2_search_query_too_short(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("a")
     mocked_page.wait_for_timeout(500) # Wait past debounce
     expect(mocked_page.locator(".search-result")).to_have_count(0)
 
 def test_t2_search_empty_results(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("empty")
     mocked_page.wait_for_timeout(500) # Wait past debounce
     expect(mocked_page.locator(".search-results-pane")).to_contain_text("No results")
 
 def test_t2_search_special_characters(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto!!! @#$")
     mocked_page.wait_for_timeout(500)
     results = mocked_page.locator(".search-result")
     expect(results.first).to_be_visible()
 
 def test_t2_search_rapid_input_change(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     inp = mocked_page.locator(".search-input-shell input")
     inp.fill("N")
     inp.fill("Na")
@@ -828,7 +828,7 @@ def test_t2_search_rapid_input_change(mocked_page):
     expect(results.first).to_be_visible()
 
 def test_t2_search_provider_disconnect(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.evaluate("""() => {
         const state = JSON.parse(localStorage.getItem('__TAURI_MOCK_STATE__') || '{}');
         state.search_error = "Connection Timeout";
@@ -847,7 +847,7 @@ def test_t2_allanime_manual_verification_recovery(mocked_page):
         localStorage.setItem('__TAURI_MOCK_STATE__', JSON.stringify(state));
     }""")
     mocked_page.reload()
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".availability-strip .provider-chip:has-text('AllAnime')").click()
 
     recovery = mocked_page.locator(".provider-recovery")
@@ -865,7 +865,7 @@ def test_t2_allanime_manual_verification_recovery(mocked_page):
     expect(mocked_page.locator(".provider-recovery")).to_have_count(0)
 
 def test_t2_search_catalog_rate_limit_keeps_provider_results(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.evaluate("""() => {
         const state = JSON.parse(localStorage.getItem('__TAURI_MOCK_STATE__') || '{}');
         state.catalog_search_error = {
@@ -881,15 +881,15 @@ def test_t2_search_catalog_rate_limit_keeps_provider_results(mocked_page):
     mocked_page.locator(".search-input-shell input").fill("mushoku")
     mocked_page.wait_for_selector(".search-result")
     expect(mocked_page.locator(".error-notice")).to_have_count(0)
-    expect(mocked_page.locator(".search-results-pane")).to_contain_text("AllAnime Results")
+    expect(mocked_page.locator(".search-results-pane")).to_contain_text("AllAnime · AnimeGG · MovieBox")
     expect(mocked_page.locator(".search-preview h1")).to_have_text("Naruto Shippuden")
 
 def test_t2_provider_only_film_search_does_not_need_anilist(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".language-switch button").nth(1).click()
     mocked_page.locator(".search-input-shell input").fill("cinema")
     mocked_page.wait_for_selector(".search-result")
-    expect(mocked_page.locator(".search-results-pane")).to_contain_text("KKPhim Results")
+    expect(mocked_page.locator(".search-results-pane")).to_contain_text("KKPhim · OPhim")
     expect(mocked_page.locator(".search-results-pane")).to_contain_text("Cinema Film")
     expect(mocked_page.locator(".search-preview h1")).to_have_text("Cinema Film")
     expect(mocked_page.locator(".search-results-pane")).not_to_contain_text("AniList Catalog")
@@ -897,7 +897,7 @@ def test_t2_provider_only_film_search_does_not_need_anilist(mocked_page):
 
 # Episode Page Edge Cases (5 tests)
 def test_t2_episode_page_no_episodes(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -918,7 +918,7 @@ def test_t2_episode_page_no_episodes(mocked_page):
     expect(unavailable).not_to_have_class("primary")
 
 def test_t2_episode_pagination_limit(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -930,7 +930,7 @@ def test_t2_episode_pagination_limit(mocked_page):
 
 def test_t2_episode_stress_range_jump_and_filter(mocked_page):
     mocked_page.set_viewport_size({"width": 1440, "height": 900})
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -992,7 +992,7 @@ def test_t2_updater_error_fallback(mocked_page):
     expect(mocked_page.locator(".update-prompt")).to_contain_text("Update failed")
 
 def test_t2_episode_jump_out_of_bounds(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -1004,7 +1004,7 @@ def test_t2_episode_jump_out_of_bounds(mocked_page):
     expect(mocked_page.locator(".episode-list-row.highlighted")).to_have_count(0)
 
 def test_t2_episode_filter_no_matches(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -1014,7 +1014,7 @@ def test_t2_episode_filter_no_matches(mocked_page):
     expect(mocked_page.locator(".episode-panel")).to_contain_text("No episodes match your filter.")
 
 def test_t2_episode_prepare_playback_failure(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -1110,7 +1110,7 @@ def test_t2_platform_theme_sync(mocked_page):
 
 def test_t3_search_to_favorite_flow(mocked_page):
     # Search for Naruto, open preview, click favorite, verify it updates in mock state and shows up in dashboard after reload
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -1126,7 +1126,7 @@ def test_t3_search_to_favorite_flow(mocked_page):
 
 def test_t3_history_update_on_playback(mocked_page):
     # Open detail page for Naruto, play episode 1, check that save_progress is called (which updates mock watch history)
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -1143,7 +1143,7 @@ def test_t3_history_update_on_playback(mocked_page):
         close_btn.click()
 
 def test_t3_player_matches_apple_style_control_composition(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -1180,7 +1180,7 @@ def test_t3_player_matches_apple_style_control_composition(mocked_page):
     assert safe_zone["timelineHeight"] <= 4
 
 def test_t3_my_list_nav_and_remove(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -1195,16 +1195,16 @@ def test_t3_my_list_nav_and_remove(mocked_page):
     assert stored is False
 
 def test_t3_search_provider_switch_reloads(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
 
     mocked_page.locator(".language-switch button").nth(1).click()
     mocked_page.wait_for_timeout(500)
-    expect(mocked_page.locator(".availability-strip .provider-chip")).to_have_count(2)
+    expect(mocked_page.locator(".availability-strip .provider-chip")).to_have_count(3)
     expect(mocked_page.locator(".search-input-shell input")).to_have_value("Naruto")
     mocked_page.locator(".availability-strip .provider-chip:has-text('OPhim')").click()
-    expect(mocked_page.locator(".search-results-pane")).to_contain_text("OPhim Results")
+    expect(mocked_page.locator(".search-results-pane")).to_contain_text("OPhim")
     expect(mocked_page.locator(".search-preview .eyebrow")).to_contain_text("OPhim")
 
 def test_t3_continue_watching_opens_saved_episode_detail(mocked_page):
@@ -1219,7 +1219,7 @@ def test_t3_continue_watching_opens_saved_episode_detail(mocked_page):
     expect(mocked_page.locator(".episode-list-row.highlighted")).to_contain_text("Episode 5")
 
 def test_t3_detail_pagination_sorting(mocked_page):
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -1239,7 +1239,7 @@ def test_t3_detail_pagination_sorting(mocked_page):
 
 def test_t4_full_user_watching_session(mocked_page):
     # 1. Click Search, query a catalog title
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
 
@@ -1262,7 +1262,7 @@ def test_t4_full_user_watching_session(mocked_page):
 
 def test_t4_watchlist_management_scenario(mocked_page):
     # 1. Click Search, query Naruto
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
 
@@ -1283,7 +1283,7 @@ def test_t4_mac_vibrancy_playback_combo(mocked_page):
     mocked_page.evaluate("document.documentElement.classList.add('platform-macos')")
 
     # 2. Navigate search for a catalog title
-    mocked_page.locator(".hero-search-trigger").click()
+    mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     mocked_page.locator(".search-input-shell input").fill("Naruto")
     mocked_page.wait_for_selector(".search-result")
     mocked_page.locator(".search-result").first.click()
@@ -1295,3 +1295,169 @@ def test_t4_mac_vibrancy_playback_combo(mocked_page):
     # 4. Confirm transparent class styling handles vibrancy fallback
     has_macos_class = mocked_page.evaluate("document.documentElement.classList.contains('platform-macos')")
     assert has_macos_class is True
+
+def test_manga_cbz_import_restore_and_delete(mocked_page):
+    from io import BytesIO
+    from zipfile import ZipFile
+    from pathlib import Path
+    page = mocked_page
+    archive = BytesIO()
+    with ZipFile(archive, "w") as book:
+        for page_number in [10, 2]:
+            book.writestr(f"{page_number}.png", Path("src-tauri/icons/32x32.png").read_bytes())
+    page.get_by_role("button", name="Manga", exact=True).click()
+    page.locator(".import-file input").set_input_files({"name":"Test comic.cbz", "mimeType":"application/zip", "buffer":archive.getvalue()})
+    page.locator(".catalog-card").filter(has_text="Test comic").click()
+    page.get_by_role("button", name="Read now").click()
+    expect(page.locator(".reader-canvas img")).to_have_attribute("alt","Page 1")
+    page.get_by_role("button", name="Next page").click()
+    expect(page.locator(".reader-canvas img")).to_have_attribute("alt","Page 2")
+    page.keyboard.press("h")
+    expect(page.locator(".reader header")).to_be_hidden()
+    page.locator(".reader-canvas").click()
+    expect(page.locator(".reader header")).to_be_visible()
+    page.reload()
+    page.get_by_role("button", name="Manga", exact=True).click()
+    expect(page.locator(".resume-book")).to_contain_text("Page 2 of 2")
+    page.locator(".resume-book").click()
+    expect(page.locator(".reader-canvas img")).to_have_attribute("alt","Page 2")
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Remove CBZ").click()
+    page.get_by_role("button", name="Delete this copy?").click()
+    expect(page.get_by_role("heading", name="Your manga library")).to_be_visible()
+
+def test_sources_custom_manga_and_video(mocked_page):
+    page = mocked_page
+    page.evaluate("""() => {
+        const invoke = window.__TAURI_INTERNALS__.invoke;
+        window.__TAURI_INTERNALS__.invoke = (cmd,args) => cmd === "read_feed" ? Promise.resolve(JSON.stringify({
+            books:[{title:"Example comic", chapters:[{title:"First chapter", pages:["1.jpg","2.jpg"]}]}],
+            videos:[{title:"Example film",url:"film.mp4"}]
+        })) : invoke(cmd,args);
+    }""")
+    page.get_by_role("button",name="Sources",exact=True).click()
+    page.get_by_label("Source URL").fill("https://example.org/library.json")
+    page.get_by_role("button",name="Add",exact=True).click()
+    expect(page.get_by_role("button",name="Example film",exact=True)).to_be_visible()
+    page.get_by_role("button",name="1 title in Manga").click()
+    expect(page.get_by_label("Manga source")).to_have_value("https://example.org/library.json")
+    page.locator(".catalog-card").filter(has_text="Example comic").click()
+    expect(page.get_by_role("button",name="First chapter")).to_be_visible()
+
+
+def test_caption_import_translate_and_restore(mocked_page):
+    page = mocked_page
+    page.evaluate("""() => {
+        Object.defineProperty(navigator, "userAgent", {value:"Macintosh"});
+        const invoke = window.__TAURI_INTERNALS__.invoke;
+        window.__TAURI_INTERNALS__.invoke = (cmd, args) => cmd === 'translate_captions'
+            ? Promise.resolve(args.lines.map(line => line === 'Hello' ? 'Xin chào' : line))
+            : invoke(cmd, args);
+    }""")
+    page.locator(".app-navigation-items button[aria-label=Search]").click()
+    page.locator(".search-input-shell input").fill("Naruto")
+    page.locator(".search-result").first.click()
+    page.locator(".detail-actions button.primary").click()
+    page.locator(".episode-list-row").first.click()
+    page.get_by_role("button", name="Subtitles and translation").click()
+    page.locator(".cc-add input").set_input_files({
+        "name": "test.srt", "mimeType": "application/x-subrip",
+        "buffer": b"1\n00:00:00,000 --> 00:04:00,000\nHello\n\n"
+    })
+    page.get_by_role("button", name="Translate captions").click()
+    expect(page.locator(".cc-panel [role=status]")).to_contain_text("1 cue")
+    cue = """() => Array.from(document.querySelector('video').textTracks)
+        .find(track => track.label === 'test.srt').cues[0].text"""
+    assert page.evaluate(cue) == "Hello\nXin chào"
+    page.get_by_role("button", name="Stop translation").click()
+    expect(page.get_by_role("button", name="Translate captions")).to_be_visible()
+    assert page.evaluate(cue) == "Hello"
+
+
+def test_direct_download_resumes_offline_and_clears_position(mocked_page):
+    page = mocked_page
+    page.evaluate("""() => {
+        const invoke = window.__TAURI_INTERNALS__.invoke;
+        window.__TAURI_INTERNALS__.invoke = (cmd,args) => {
+            if (cmd === 'prepare_download') {
+                return Promise.resolve({
+                    sessionId: 'offline', streamKind: 'native', subtitles: [], qualities: [],
+                    originalUrl: 'blob:local', playbackUrl: 'blob:local', canFallbackToMpv: true
+                });
+            }
+            return invoke(cmd, args);
+        };
+    }""")
+    page.get_by_role("button", name="Sources", exact=True).click()
+    page.get_by_role("button", name="Open a video").click()
+    page.get_by_label("Source URL").fill("https://example.org/demo.mp4")
+    page.get_by_role("button", name="Download video").click()
+    play = page.locator(".download-library-actions button.primary")
+    play.click()
+    expect(page.locator(".player-now-playing")).to_contain_text("Offline")
+    page.locator("video").evaluate("""video => {
+        Object.defineProperties(video, {
+            readyState: {value: 4}, duration: {value: 120}, currentTime: {value: 55}
+        });
+    }""")
+    page.keyboard.press("Escape")
+    key = page.evaluate("""() => 'offline-position:' + JSON.parse(
+        localStorage.getItem('__TAURI_MOCK_STATE__')).downloads[0].id""")
+    assert page.evaluate("key => localStorage.getItem(key)", key) == "55"
+    play.click()
+    resumed = page.locator("video").evaluate("""video => {
+        Object.defineProperty(video, 'currentTime', {value: 0, writable: true});
+        video.dispatchEvent(new Event('loadedmetadata'));
+        return video.currentTime;
+    }""")
+    assert resumed == 55
+    page.keyboard.press("Escape")
+    delete = page.locator(".download-library-actions button.danger")
+    delete.click()
+    delete.click()
+    expect(play).to_have_count(0)
+    assert page.evaluate("key => localStorage.getItem(key)", key) is None
+
+
+def test_source_language_and_soft_caption_filters(mocked_page):
+    page = mocked_page
+    page.get_by_role("button", name="Sources", exact=True).click()
+    page.get_by_role("button", name="Engsub", exact=True).click()
+    expect(page.locator(".provider-list button")).to_have_count(3)
+    page.get_by_role("button", name="CC tracks").click()
+    expect(page.locator(".provider-list button")).to_have_count(2)
+    page.get_by_role("button", name="Vietsub", exact=True).click()
+    page.locator(".provider-list button").filter(has_text="KKPhim").click()
+    expect(page.locator(".search-stage")).to_be_visible()
+    expect(page.locator(".provider-chip.active")).to_contain_text("KKPhim")
+
+
+def test_auto_caption_preference_and_late_track(mocked_page):
+    page = mocked_page
+    page.evaluate("""() => {
+        Object.defineProperty(navigator, "userAgent", {value:"Macintosh"});
+        const invoke = window.__TAURI_INTERNALS__.invoke;
+        window.__TAURI_INTERNALS__.invoke = (cmd, args) => cmd === 'translate_captions'
+            ? Promise.resolve(args.lines.map(line => 'Xin chào'))
+            : invoke(cmd, args);
+    }""")
+    page.get_by_role("button", name="Sources", exact=True).click()
+    page.get_by_role("button", name="Open a video").click()
+    page.get_by_label("Source URL").fill("https://example.org/demo.mp4")
+    page.get_by_role("button", name="Play", exact=True).click()
+    page.get_by_role("button", name="Subtitles and translation").click()
+    page.get_by_label("Auto-translate", exact=True).select_option("vi")
+    page.evaluate("""() => {
+        const t = document.querySelector('video').addTextTrack('subtitles','English','en');
+        t.addCue(new VTTCue(0, 180, 'Hello'));
+    }""")
+    expect(page.locator(".cc-panel [role=status]")).to_contain_text("1 cue")
+    assert page.evaluate("document.querySelector('video').textTracks[0].cues[0].text") == "Hello\nXin chào"
+    assert page.evaluate("localStorage.getItem('shelf:autoCaptions')") == '"vi"'
+    page.evaluate("""() => {
+        const t = document.querySelector('video').addTextTrack('subtitles','Tiếng Việt','vi');
+        t.addCue(new VTTCue(0,180,'Chào bạn'));
+    }""")
+    expect(page.get_by_label("Caption track")).to_have_value("1")
+    expect(page.get_by_role("button", name="Translate captions")).to_be_visible()
+    assert page.evaluate("document.querySelector('video').textTracks[1].cues[0].text") == "Chào bạn"

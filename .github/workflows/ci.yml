@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [master]
   pull_request:
@@ -18,6 +19,40 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  mac-native:
+    name: macOS native build, launch and tests
+    runs-on: macos-26
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: false
+      - run: npm ci
+      - name: Install media test tools
+        run: |
+          command -v ffmpeg || brew install ffmpeg
+          command -v mpv || brew install mpv
+          command -v yt-dlp || brew install yt-dlp
+      - run: scripts/macos-ci.sh
+      - name: Archive verified bundle
+        run: ditto -c -k --keepParent --sequesterRsrc target/release/bundle/macos/ani-desk.app ani-desk-macOS-arm64.zip
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ani-desk-macOS-arm64
+          path: ani-desk-macOS-arm64.zip
+          if-no-files-found: error
+          retention-days: 7
+
   quality:
     name: Quality, Rust, and hosted API
     runs-on: ubuntu-latest

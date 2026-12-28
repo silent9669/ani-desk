@@ -186,3 +186,72 @@ async fn test_ophim_live_playback() -> Result<()> {
 async fn test_moviebox_live_playback() -> Result<()> {
     assert_live_playback(&MovieBoxProvider::new(), "One Piece").await
 }
+
+/// Probe metadata and HLS manifests only. Video decoding is tested separately
+/// with a locally generated fixture in the desktop proxy tests.
+#[tokio::test]
+#[ignore = "requires live provider network access"]
+async fn added_sources() -> Result<()> {
+    use ani_desk_core::{config::Config, providers::ProviderRegistry};
+    let registry = ProviderRegistry::new(&Config::default());
+    let mut tasks = tokio::task::JoinSet::new();
+    for name in ["Miruro", "AniZone", "AnimeHay", "VSMov"] {
+        let provider = registry.get_provider(name).unwrap().clone();
+        tasks.spawn(async move {
+            let probe = async {
+                let results = provider.timed_search("One Piece").await?;
+                eprintln!("{name}: {} shows", results.len());
+                let show = results
+                    .iter()
+                    .find(|a| {
+                        a.title.eq_ignore_ascii_case("One Piece")
+                            || a.alt_title
+                                .as_deref()
+                                .is_some_and(|title| title.eq_ignore_ascii_case("One Piece"))
+                    })
+                    .context("No results")?;
+                let episodes = provider.get_episodes(&show.id).await?;
+                eprintln!("{name}: {} episodes for {}", episodes.len(), show.title);
+                let stream = provider
+                    .resolve_stream(&episodes.first().context("No episodes")?.id)
+                    .await?;
+                let url = Url::parse(&stream.video_url)?;
+                if url.path().ends_with(".m3u8") {
+                    let mut request = Client::new().get(url);
+                    for (key, value) in stream.headers {
+                        request = request.header(key, value);
+                    }
+                    let response = request.send().await.map_err(reqwest::Error::without_url)?;
+                    anyhow::ensure!(
+                        response.status().is_success(),
+                        "manifest HTTP {}",
+                        response.status()
+                    );
+                    let data =
+                        ani_desk_core::media::read_limited(response, 4 * 1024 * 1024).await?;
+                    anyhow::ensure!(data.starts_with(b"#EXTM3U"), "expected HLS");
+                    eprintln!("{name}: HLS OK, {} subtitles", stream.subtitles.len());
+                } else {
+                    eprintln!("{name}: resolved non-HLS URL");
+                }
+                Ok::<_, anyhow::Error>(())
+            };
+            let status = tokio::time::timeout(Duration::from_secs(50), probe)
+                .await
+                .map_err(anyhow::Error::from)
+                .and_then(|r| r);
+            if let Err(e) = &status {
+                eprintln!("{name}: {e}");
+            }
+            status.is_ok()
+        });
+    }
+    let mut count = 0;
+    while let Some(result) = tasks.join_next().await {
+        if result? {
+            count += 1;
+        }
+    }
+    anyhow::ensure!(count == 4, "{count}/4 passed");
+    Ok(())
+}

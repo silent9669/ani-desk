@@ -5,6 +5,12 @@
 #   Linux: ~/.config/ani-desk/config.toml
 
 [sources]
+# Subtitle sources adapted from ani-tui 5.4.0
+miruro = true
+anizone = true
+animehay = true
+vsmov = true
+
 # Enable AllAnime source (English)
 allanime = true
 
@@ -18,7 +24,10 @@ moviebox = true
 kkphim = true
 
 # Enable OPhim source (Vietnamese)
-ophim = true
+ophim = false # API currently returns 404
+peertube = true
+blender = true
+commons = true
 
 # Enable AnimeVietSub through the AniMapper streaming API (Vietnamese)
 animevietsub = true
@@ -28,7 +37,7 @@ animevietsub = true
 animetvn = false
 niniyo = false
 
-# Experimental English source. Disabled until direct playback certification passes.
+# Reserved for old configurations. The desktop HiAnime stub is excluded.
 hianime = false
 
 [theme]

@@ -104,9 +104,9 @@ export const api = {
   searchCatalog: (query: string) => isNativeRuntime()
     ? invoke<CatalogAnime[]>("search_catalog", { query })
     : webRequest<CatalogAnime[]>(`/catalog/search?query=${encodeURIComponent(query)}`),
-  resolveAvailability: (catalogId: number, title: string, languageGroupFilter?: string) => isNativeRuntime()
-    ? invoke<ProviderAvailability[]>("resolve_availability", { catalogId, title, languageGroupFilter })
-    : webPost<ProviderAvailability[]>("/availability", { catalogId, title, languageGroupFilter }),
+  resolveAvailability: (catalogId: number, title: string, languageGroupFilter?: string, aliases: string[] = []) => isNativeRuntime()
+    ? invoke<ProviderAvailability[]>("resolve_availability", { catalogId, title, languageGroupFilter, aliases })
+    : webPost<ProviderAvailability[]>("/availability", { catalogId, title, languageGroupFilter, aliases }),
   getContinueWatching: (limit = 20) => isNativeRuntime()
     ? invoke<WatchHistory[]>("get_continue_watching", { limit })
     : webRequest<WatchHistory[]>(`/history?limit=${limit}`),
@@ -159,8 +159,8 @@ export const api = {
   openDownload: (id: string) => isNativeRuntime() ? invoke<void>("open_download", { id }) : Promise.reject(new Error("Local download management is available in the desktop app.")),
   revealDownload: (id: string) => isNativeRuntime() ? invoke<void>("reveal_download", { id }) : Promise.reject(new Error("Local download management is available in the desktop app.")),
   deleteDownload: (id: string) => isNativeRuntime() ? invoke<void>("delete_download", { id }) : Promise.reject(new Error("Local download management is available in the desktop app.")),
-  openInMpv: (provider: string, episodeId: string, startTime?: number) => isNativeRuntime()
-    ? invoke<void>("open_in_mpv", { provider, episodeId, startTime: Math.max(0, Math.floor(startTime ?? 0)) })
+  openInMpv: (provider: string, sessionId: string, startTime?: number) => isNativeRuntime()
+    ? invoke<void>("open_in_mpv", { provider, sessionId, startTime: Math.max(0, Math.floor(startTime ?? 0)) })
     : Promise.reject(new Error("MPV fallback is available in the desktop app.")),
   saveProgress: (progress: {
     animeId: string;

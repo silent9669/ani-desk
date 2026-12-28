@@ -25,7 +25,7 @@ export ANI_DESK_WEB_DIR="$ROOT_DIR/web/dist"
 export ANI_DESK_SECURE_COOKIES=0
 export PORT
 
-"$ROOT_DIR/target/debug/ani-desk-server" >"$SERVER_LOG" 2>&1 &
+"${CARGO_TARGET_DIR:-$ROOT_DIR/target}/debug/ani-desk-server" >"$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
 
 for _ in {1..60}; do

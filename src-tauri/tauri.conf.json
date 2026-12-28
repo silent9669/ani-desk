@@ -20,7 +20,8 @@
         "resizable": true,
         "fullscreen": false,
         "decorations": true,
-        "titleBarStyle": "Transparent",
+        "titleBarStyle": "Overlay",
+        "trafficLightPosition": { "x": 20, "y": 30 },
         "hiddenTitle": true,
         "acceptFirstMouse": true,
         "theme": "Dark"

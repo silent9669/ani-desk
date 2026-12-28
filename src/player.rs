@@ -72,6 +72,9 @@ impl Player {
             anyhow::bail!(message);
         }
 
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
         Ok(())
     }
 
@@ -118,7 +121,7 @@ impl Player {
 
         cmd.arg("--force-media-title=ani-desk");
         cmd.arg("--force-window=immediate");
-        cmd.arg("--tls-verify=no");
+        cmd.arg("--hwdec=auto-safe");
         cmd.arg("--keep-open=no");
         cmd.arg("--msg-level=all=v");
         cmd.arg("--msg-time");
@@ -210,6 +213,16 @@ impl Player {
     ) -> Vec<String> {
         let mut candidates = vec!["mpv".to_string(), "mpv.exe".to_string()];
 
+        #[cfg(target_os = "macos")]
+        candidates.extend(
+            [
+                "/opt/homebrew/bin/mpv",
+                "/usr/local/bin/mpv",
+                "/Applications/mpv.app/Contents/MacOS/mpv",
+            ]
+            .map(str::to_string),
+        );
+
         if let Some(dir) = current_exe_dir.map(str::trim).filter(|dir| !dir.is_empty()) {
             Self::push_unique_candidate(&mut candidates, Self::join_windows_path(dir, "mpv.exe"));
         }
@@ -288,7 +301,7 @@ mod tests {
     }
 
     #[test]
-    fn build_command_disables_tls_verification_for_upstream_provider_parity() {
+    fn build_command_requests_safe_hardware_decoding() {
         let cmd = Player::build_command(
             "mpv",
             "https://cdn.example/video.m3u8",
@@ -302,7 +315,7 @@ mod tests {
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect();
 
-        assert!(args.contains(&"--tls-verify=no".to_string()));
+        assert!(args.contains(&"--hwdec=auto-safe".to_string()));
         assert!(args.contains(&"--force-window=immediate".to_string()));
     }
 

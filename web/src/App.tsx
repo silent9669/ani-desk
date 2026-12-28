@@ -1,7 +1,13 @@
-import type Hls from "hls.js";
-import type { MediaPlayerClass, Representation } from "dashjs";
+import { rememberPosition, savedPosition } from "./offline-progress";
+import { MangaLibrary, SourceList } from "./Library";
+import type { Video } from "./feeds";
+import { invoke } from "@tauri-apps/api/core";
+import { EmptyPanel, IconButton, LOGO_SRC, plainDescription, showLogoFallback } from "./components";
+import { SearchStage } from "./SearchStage";
+import { VideoPlayer, formatTime } from "./VideoPlayer";
+import { sourcesForGroup, supports, resolveEpisode, type Group } from "./sources";
 import {
-  ArrowLeft,
+  ArrowLeft, BookOpen, Layers,
   AlertTriangle,
   Check,
   ChevronLeft,
@@ -13,30 +19,27 @@ import {
   FolderOpen,
   HardDrive,
   House,
+  Bookmark,
+  LayoutGrid,
+  Clapperboard,
   Loader2,
   LogOut,
-  Maximize2,
   Pause,
-  PictureInPicture2,
   Play,
   Plus,
   Search,
   Settings2,
   ShieldCheck,
-  SkipBack,
-  SkipForward,
   SlidersHorizontal,
   Star,
   Trash2,
   UserPlus,
   Users,
   X,
-  Volume2,
-  VolumeX,
 } from "lucide-react";
-import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent, ReactNode, SyntheticEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { animeKey, api, favoriteToAnime } from "./api";
 import { episodeLabel, episodeTitleDetail } from "./episode-label";
@@ -70,26 +73,17 @@ const THEME_STORAGE_KEY = "ani-desk:theme";
 const APP_SCALE_STORAGE_KEY = "ani-desk:scale";
 const APP_FONT_STORAGE_KEY = "ani-desk:font";
 const EPISODE_RANGE_SIZE = 50;
-const LOGO_SRC = "/logo.png";
-const fadeUpVariant = {
-  hidden: { opacity: 0, y: 18 },
-  show: { opacity: 1, y: 0 },
-};
-
-type Route = "home" | "my-list" | "continue" | "downloads" | "admin" | "search" | "detail" | "catalog" | "settings";
+type Route = "home" | "my-list" | "continue" | "downloads" | "admin" | "search" | "detail" | "catalog" | "settings" | "manga" | "sources";
+const toolbarRoutes: Route[] = ["home", "catalog", "my-list", "downloads", "manga", "sources", "search", "settings"];
 type AppTheme = "obsidian" | "oled" | "system";
 type AppScale = "compact" | "comfortable" | "large";
 type AppFont = "manrope" | "noto" | "system";
-type QualityLevel = { index: number; label: string; id?: string };
 type ShelfSort = "recent" | "title" | "provider";
 type HomeFeatureSlide = {
   id: string;
-  kind: "trending";
   title: string;
   image: string;
   description: string;
-  context: string;
-  progress: number;
   catalog?: CatalogAnime;
 };
 
@@ -99,7 +93,6 @@ function App() {
   const [sources, setSources] = useState<Source[]>([]);
   const [selectedSource, setSelectedSource] = useState<Source | null>(null);
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Anime[]>([]);
   const [catalogResults, setCatalogResults] = useState<CatalogAnime[]>([]);
   const [providerResults, setProviderResults] = useState<Anime[]>([]);
   const [catalogSelection, setCatalogSelection] = useState<CatalogAnime | null>(null);
@@ -112,6 +105,11 @@ function App() {
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [continueWatching, setContinueWatching] = useState<WatchHistory[]>([]);
   const [myList, setMyList] = useState<Favorite[]>([]);
+  const [pending, setPending] = useState<string | null>(null);
+  const [allSources, setAllSources] = useState(true);
+  const playbackGeneration = useRef(0);
+  const detailGeneration = useRef(0);
+  const attempted = useRef(new Set<string>());
   const [player, setPlayer] = useState<PlayerContext | null>(null);
   const [episodeDownloads, setEpisodeDownloads] = useState<Record<string, EpisodeDownloadState>>({});
   const [downloads, setDownloads] = useState<DownloadRecord[]>([]);
@@ -120,6 +118,8 @@ function App() {
   const [loadingEpisodes, setLoadingEpisodes] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
   const [route, setRoute] = useState<Route>("home");
+  const [reading, setReading] = useState(false);
+  const [mangaFeed, setMangaFeed] = useState<string>();
   const [routeStack, setRouteStack] = useState<Route[]>([]);
   const detailCacheRef = useRef<Record<string, Partial<Anime>>>({});
   const availabilityCacheRef = useRef(new Map<string, { expiresAt: number; items: ProviderAvailability[] }>());
@@ -170,11 +170,14 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (route !== "search") return;
+    if (route !== "search" || catalogSelection) return;
+    catalogSearchGenerationRef.current++;
+    availabilityGenerationRef.current++;
     const cleanQuery = query.trim();
     setAvailability([]);
     setSearchSelection(null);
     if (cleanQuery.length < 2) {
+      setLoading(false);
       setCatalogResults([]);
       setProviderResults([]);
       setCatalogSelection(null);
@@ -182,15 +185,15 @@ function App() {
       return;
     }
 
-    const handle = window.setTimeout(() => void searchCatalog(cleanQuery), 320);
+    const handle = window.setTimeout(() => void searchCatalog(cleanQuery, allSources ? undefined : selectedSource), 320);
 
     return () => window.clearTimeout(handle);
-  }, [query, route, languageGroup, selectedSource?.name]);
+  }, [query, route, languageGroup, allSources, allSources ? null : selectedSource?.name]);
 
   useEffect(() => {
     if (!sources.length) return;
     const current = selectedSource;
-    if (current?.languageGroup === languageGroup) return;
+    if (current && supports(current, languageGroup)) return;
     const nextSource = firstSearchableSource(sources, languageGroup);
     if (nextSource) selectSource(nextSource);
   }, [sources, languageGroup, selectedSource?.name]);
@@ -198,6 +201,7 @@ function App() {
   useEffect(() => {
     if (route !== "search" || !catalogSelection) return;
     void loadAvailability(catalogSelection, languageGroup);
+    return () => { availabilityGenerationRef.current++; };
   }, [route, catalogSelection?.catalogId, languageGroup]);
 
   async function bootstrap() {
@@ -328,15 +332,18 @@ function App() {
     }
   }
 
-  function navigate(nextRoute: Route) {
+  function navigate(nextRoute: Route, feed?: string) {
     if (nextRoute === route) return;
+    if (route === "detail") cancelPlayback();
     setRouteStack((stack) => [...stack, route]);
+    if (nextRoute === "manga") setMangaFeed(feed);
     setRoute(nextRoute);
     setError(null);
   }
 
   function goBack() {
     const currentRoute = route;
+    if (route === "detail") cancelPlayback();
     setRouteStack((stack) => {
       const nextStack = [...stack];
       const previous = nextStack.pop();
@@ -360,10 +367,13 @@ function App() {
   }
 
   async function searchCatalog(nextQuery = query, sourceOverride?: Source | null) {
+    setCatalogSelection(null);
+    availabilityGenerationRef.current++;
     const cleanQuery = nextQuery.trim();
     const generation = ++catalogSearchGenerationRef.current;
     const activeSource = sourceOverride ?? selectedSource;
     if (cleanQuery.length < 2) {
+      setLoading(false);
       setCatalogResults([]);
       setProviderResults([]);
       setCatalogSelection(null);
@@ -377,48 +387,40 @@ function App() {
     setCatalogSearchError(null);
     setAvailability([]);
     setSearchSelection(null);
-    try {
-      const [catalogOutcome, providerOutcome] = await Promise.all([
-        loadCatalogSearchResults(cleanQuery),
-        activeSource
-          ? searchProviderResults(cleanQuery, activeSource)
-              .then((items) => ({ ok: true as const, items }))
-              .catch((err) => ({ ok: false as const, error: toAppError(err, "provider-search") }))
-          : Promise.resolve({ ok: true as const, items: [] }),
-      ]);
-      if (generation !== catalogSearchGenerationRef.current) return;
-      const directItems = providerOutcome.ok ? providerOutcome.items : [];
-      setProviderResults(directItems);
-      if (!providerOutcome.ok) {
-        setError(providerOutcome.error);
-        if (activeSource && providerOutcome.error.code === "PROVIDER_CAPTCHA") {
-          const blocked = { ...activeSource, status: "unavailable", failureCode: providerOutcome.error.code };
-          setSources((current) => current.map((source) => source.name === blocked.name ? blocked : source));
-          setSelectedSource(blocked);
+    setProviderResults([]);
+    setCatalogResults([]);
+    const selected = sourceOverride || !allSources
+      ? (activeSource ? [activeSource] : [])
+      : sourcesForGroup(sources, languageGroup).filter((source) => source.capabilities.search);
+    const errors: AppError[] = [];
+    const batches = new Map<string, Anime[]>();
+    const valid = () => generation === catalogSearchGenerationRef.current;
+    const catalog = loadCatalogSearchResults(cleanQuery).then((outcome) => {
+      if (!valid()) return;
+      if (outcome.ok) setCatalogResults(outcome.items);
+      else setCatalogSearchError(outcome.error);
+    });
+    const jobs = selected.map(async (source) => {
+      try {
+        const items = await searchProviderResults(cleanQuery, source);
+        if (!valid() || !items.length) return;
+        batches.set(source.name, items);
+        setProviderResults(selected.flatMap((item) => batches.get(item.name) ?? []));
+        setSearchSelection((current) => current ?? items[0]);
+      } catch (err) {
+        if (!valid()) return;
+        const error = toAppError(err, "provider-search");
+        errors.push(error);
+        if (error.code === "PROVIDER_CAPTCHA") {
+          setSources((current) => current.map((item) => item.name === source.name
+            ? { ...item, status: "unavailable", failureCode: error.code } : item));
         }
       }
-      if (catalogOutcome.ok) {
-        const items = catalogOutcome.items;
-        setCatalogResults(items);
-        if (directItems.length) {
-          setCatalogSelection(null);
-          setSearchSelection(directItems[0]);
-        } else {
-          setCatalogSelection(null);
-        }
-      } else {
-        setCatalogResults([]);
-        setCatalogSelection(null);
-        setCatalogSearchError(catalogOutcome.error);
-        if (directItems.length) {
-          setSearchSelection(directItems[0]);
-        } else {
-          setSearchSelection(null);
-          setError(catalogOutcome.error);
-        }
-      }
-    } finally {
-      if (generation === catalogSearchGenerationRef.current) setLoading(false);
+    });
+    await Promise.all([catalog, ...jobs]);
+    if (valid()) {
+      if (!batches.size && errors.length) setError(errors[0]);
+      setLoading(false);
     }
   }
 
@@ -457,7 +459,7 @@ function App() {
   }
 
   async function searchProviderResults(queryText: string, source: Source) {
-    if (source.status === "unavailable" || !source.capabilities.search) return [];
+    if (!source.capabilities.search || (source.status === "unavailable" && source.verificationUrl)) return [];
     const items = await api.searchSource(source.name, queryText);
 
     const seen = new Set<string>();
@@ -506,45 +508,41 @@ function App() {
 
   function selectProviderResult(anime: Anime) {
     setCatalogSelection(null);
+    if (catalogSelection) setLoading(false);
     setAvailability([]);
     setSelectedSource(sources.find((source) => source.name === anime.provider) ?? null);
     setSearchSelection(anime);
   }
 
-  function selectProviderSource(source: Source) {
-    selectSource(source);
-    const direct = providerResults.find((anime) => anime.provider === source.name);
-    if (direct) {
-      selectProviderResult(direct);
+  function selectProviderSource(source: Source | null) {
+    if (!source) {
+      setCatalogSelection(null);
+      setAllSources(true);
+      if (allSources) void searchCatalog();
       return;
     }
+    selectSource(source);
     const option = availability.find((item) => item.provider === source.name);
-    if (option?.anime) {
+    if (catalogSelection && option?.anime) {
       void selectCatalogProvider(option);
       return;
     }
+    setAllSources(false);
     setCatalogSelection(null);
-    setSearchSelection(null);
-    setProviderResults([]);
-    if (query.trim().length >= 2) void searchCatalog(query, source);
+    if (!allSources && selectedSource?.name === source.name) void searchCatalog(query, source);
   }
 
-  function selectSearchLanguage(group: "english" | "vietnamese") {
+  function selectSearchLanguage(group: Group) {
+    if (languageGroup === group) return;
     setLanguageGroup(group);
     const nextSource = firstSearchableSource(sources, group);
-    if (nextSource) {
-      selectSource(nextSource);
-      if (query.trim().length >= 2) void searchCatalog(query, nextSource);
-    }
+    if (nextSource) selectSource(nextSource);
   }
 
   function selectCatalogResult(anime: CatalogAnime) {
-    setCatalogSelection((current) => {
-      if (current?.catalogId === anime.catalogId) {
-        return current;
-      }
-      return anime;
-    });
+    catalogSearchGenerationRef.current++;
+    if (catalogSelection?.catalogId === anime.catalogId) return;
+    setCatalogSelection(anime);
     setSearchSelection(null);
   }
 
@@ -553,18 +551,19 @@ function App() {
     const cacheKey = `${catalog.catalogId}:${group}`;
     setAvailability([]);
     setSearchSelection(null);
-    setSelectedSource(null);
     setLoading(true);
     setError(null);
     try {
       const cached = availabilityCacheRef.current.get(cacheKey);
       const options = cached && cached.expiresAt > Date.now()
         ? cached.items
-        : await api.resolveAvailability(catalog.catalogId, catalog.title, group);
+        : await api.resolveAvailability(catalog.catalogId, catalog.title, group, [catalog.romajiTitle, catalog.nativeTitle].filter((value): value is string => !!value));
       if (generation !== availabilityGenerationRef.current) return;
-      availabilityCacheRef.current.set(cacheKey, { expiresAt: Date.now() + 5 * 60_000, items: options });
+      if (options.some((item) => item.anime)) availabilityCacheRef.current.set(cacheKey, { expiresAt: Date.now() + 5 * 60_000, items: options });
       setAvailability(options);
-      const playable = options.find((item) => item.status === "available" && item.anime)?.anime ?? null;
+      const choices = options.filter((item) => item.status === "available" && item.anime);
+      const preferred = allSources ? undefined : choices.find((item) => item.provider === selectedSource?.name);
+      const playable = (preferred ?? choices[0])?.anime ?? null;
       setSearchSelection(playable ? catalogToAnime(catalog, playable) : null);
       setSelectedSource(playable ? sources.find((source) => source.name === playable.provider) ?? null : null);
     } catch (err) {
@@ -584,6 +583,8 @@ function App() {
   }
 
   function openCatalogSearch(catalog: CatalogAnime) {
+    catalogSearchGenerationRef.current++;
+    setProviderResults([]);
     setQuery(catalog.title);
     setCatalogSelection(catalog);
     setCatalogResults([catalog]);
@@ -610,9 +611,6 @@ function App() {
   }
 
   function mergeAnimeEverywhere(key: string, patch: Partial<Anime>) {
-    setResults((items) =>
-      items.map((item) => (animeKey(item.provider, item.id) === key ? mergeAnimeDetails(item, patch) : item)),
-    );
     setProviderResults((items) =>
       items.map((item) => (animeKey(item.provider, item.id) === key ? mergeAnimeDetails(item, patch) : item)),
     );
@@ -625,6 +623,8 @@ function App() {
   }
 
   async function openAnime(anime: Anime) {
+    cancelPlayback();
+    const generation = ++detailGeneration.current;
     setSelectedAnime(anime);
     setEpisodes([]);
     setLoadingEpisodes(true);
@@ -632,11 +632,37 @@ function App() {
     if (route !== "detail") navigate("detail");
     void enrichAnime(anime);
     try {
-      setEpisodes(await api.getEpisodes(anime.provider, anime.id));
+      const active = () => generation === detailGeneration.current;
+      const providers = new Set<string>();
+      const tryShow = async (show: Anime) => {
+        if (!active() || providers.has(show.provider)) return false;
+        providers.add(show.provider);
+        const items = await api.getEpisodes(show.provider, show.id);
+        if (!active() || !items.length) return false;
+        if (show.provider !== anime.provider) {
+          setSelectedAnime(show);
+          void enrichAnime(show);
+        }
+        setEpisodes(items);
+        return true;
+      };
+      let failure: unknown;
+      if (anime.provider !== "Catalog") {
+        try { if (await tryShow(anime)) return; }
+        catch (err) { failure = err; }
+      }
+      if (!active()) return;
+      for (const option of await alternativesFor(anime)) {
+        if (!active()) return;
+        if (option.status !== "available" || !option.anime) continue;
+        try { if (await tryShow(option.anime)) return; }
+        catch (err) { failure ??= err; }
+      }
+      if (failure) throw failure;
     } catch (err) {
-      setError(toAppError(err, "episodes"));
+      if (generation === detailGeneration.current) setError(toAppError(err, "episodes"));
     } finally {
-      setLoadingEpisodes(false);
+      if (generation === detailGeneration.current) setLoadingEpisodes(false);
     }
   }
 
@@ -682,11 +708,6 @@ function App() {
   }
 
   function markFavorite(key: string, isFavorite: boolean) {
-    setResults((items) =>
-      items.map((item) =>
-        animeKey(item.provider, item.id) === key ? { ...item, isFavorite } : item,
-      ),
-    );
     setProviderResults((items) =>
       items.map((item) =>
         animeKey(item.provider, item.id) === key ? { ...item, isFavorite } : item,
@@ -700,13 +721,41 @@ function App() {
     );
   }
 
-  async function playEpisode(anime: Anime, episode: Episode, startTime = 0, episodeList = episodes) {
+  function cancelPlayback() {
+    playbackGeneration.current++;
+    detailGeneration.current++;
+    setPending(null);
+  }
+
+  async function alternativesFor(anime: Anime) {
+    const provider = sources.find((item) => item.name === anime.provider);
+    const group = provider && !supports(provider, languageGroup) ? provider.languageGroup : languageGroup;
+    const key = `${anime.catalogId ?? anime.title}:${group}`;
+    const cached = availabilityCacheRef.current.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached.items;
+    const items = await api.resolveAvailability(anime.catalogId ?? 0, anime.title, group);
+    if (items.some((item) => item.anime)) {
+      availabilityCacheRef.current.set(key, { items, expiresAt: Date.now() + 300_000 });
+    }
+    return items;
+  }
+
+  async function playEpisode(anime: Anime, episode: Episode, startTime = 0, switching = false) {
+    const job = ++playbackGeneration.current;
+    const active = () => job === playbackGeneration.current;
+    if (!switching) attempted.current = new Set();
     setError(null);
     try {
-      const playback = await api.preparePlayback(anime.provider, episode.id);
-      setPlayer({ anime, episode, episodes: episodeList, playback, startTime });
+      const resolved = await resolveEpisode(api, { anime, episodes: switching && player ? player.episodes : episodes },
+        episode, startTime, () => alternativesFor(anime), attempted.current, active,
+        (name) => setPending(`Opening ${name} · Episode ${episode.number}`));
+      if (active()) setPlayer(resolved);
     } catch (err) {
+      if (!active()) return;
+      if (switching) throw err;
       setError(toAppError(err, "playback"));
+    } finally {
+      if (active()) setPending(null);
     }
   }
 
@@ -784,9 +833,31 @@ function App() {
     }
   }
 
+  async function openLibraryVideo(video:Video,save:boolean){
+    const anime: Anime = {provider:"Direct", id:crypto.randomUUID(),title:video.title,language:"Original",coverUrl:video.cover||"",isFavorite:false};
+    const episode:Episode = {id:video.url,number:1};
+    if(save){navigate("downloads"); await downloadEpisode(anime,episode);return}
+    const job=++playbackGeneration.current;
+    try{
+      setPending("Opening video…");
+      const playback:PlayerContext["playback"]=isTauriRuntime()
+        ? await api.preparePlayback("Direct",video.url)
+        : {playbackUrl:video.url,originalUrl:video.url,sessionId:crypto.randomUUID(),streamKind:"native",subtitles:[],qualities:[],canFallbackToMpv:false};
+      if(job===playbackGeneration.current)setPlayer({anime,episode,episodes:[episode],startTime:0,playback});
+    }catch(err){if(job===playbackGeneration.current)setError(toAppError(err,"playback"))}
+    finally{if(job===playbackGeneration.current)setPending(null)}
+  }
+
   async function openDownloadedFile(id: string) {
     try {
-      await api.openDownload(id);
+      const item = downloads.find(entry => entry.id === id);
+      if (!item?.fileExists) throw new Error("Download not found");
+      const playback = await invoke<PlayerContext["playback"]>("prepare_download", { id });
+      const episode = { id: item.episodeId, number: item.episodeNumber, title: item.episodeTitle };
+      const prior = continueWatching.find(row => row.animeId === animeKey(item.provider,item.animeId) && row.episodeNumber === item.episodeNumber);
+      setPlayer({ playback, offline: true, downloadId: id, episode, episodes: [episode],
+        startTime: item.provider === "Direct" ? savedPosition(id) : prior?.positionSeconds ?? 0,
+        anime: { id: item.animeId, provider: item.provider, title: item.animeTitle, coverUrl: item.coverUrl, language: "Offline", isFavorite: false } });
     } catch (err) {
       setError(toAppError(err, "downloads"));
       await refreshDownloads().catch(() => undefined);
@@ -805,6 +876,7 @@ function App() {
   async function deleteDownloadedFile(id: string) {
     try {
       await api.deleteDownload(id);
+      rememberPosition(id, 0);
       setDownloads((items) => items.filter((item) => item.id !== id));
       setEpisodeDownloads((items) =>
         Object.fromEntries(Object.entries(items).filter(([, item]) => item.downloadId !== id)),
@@ -815,19 +887,52 @@ function App() {
   }
 
   const savedAnime = useMemo(() => myList.map(favoriteToAnime), [myList]);
-  const latestHistory = continueWatching[0] ?? null;
-  const featuredAnime = latestHistory ? historyToAnime(latestHistory, myList) : savedAnime[0] ?? null;
-  const heroImage =
-    selectedAnime?.bannerUrl ||
-    selectedAnime?.coverUrl ||
-    searchSelection?.bannerUrl ||
-    searchSelection?.coverUrl ||
-    featuredAnime?.bannerUrl ||
-    featuredAnime?.coverUrl;
   const selectedAnimeIsFavorite = selectedAnime
     ? selectedAnime.isFavorite || myList.some((item) => item.animeId === animeKey(selectedAnime.provider, selectedAnime.id))
     : false;
   const resumeHistory = selectedAnime ? findHistoryForAnime(selectedAnime, continueWatching) : undefined;
+
+  useEffect(() => {
+    if (!isTauriRuntime() || !navigator.userAgent.includes("Mac")) return;
+    const hidden = !!player || reading || !session || bootstrapping;
+    void invoke("sync_toolbar", { index: toolbarRoutes.indexOf(route), hidden, downloads: downloads.length })
+      .catch(() => document.documentElement.classList.remove("native-toolbar"));
+  }, [route, !!player, !!session, bootstrapping, downloads.length, reading]);
+
+  useEffect(() => {
+    if (!session || player || bootstrapping) return;
+    function openRoute(next: Route) {
+      if (next === route) {
+        if (route === "search") document.querySelector<HTMLInputElement>(".search-input-shell input")?.focus();
+        else document.querySelector(".app-shell")?.scrollTo({top: 0});
+        return;
+      }
+      navigate(next);
+    }
+    function handleNavigation(event: Event) {
+      const next = toolbarRoutes[(event as CustomEvent<number>).detail];
+      if (next) openRoute(next);
+    }
+    function handleKey(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      const key = event.key.toLowerCase();
+      const next = key === "f" ? "search" : key === "," ? "settings" :
+        /^[1-6]$/.test(key) ? toolbarRoutes[Number(key)-1] : undefined;
+      if (!next || (session?.hosted && next === "downloads")) return;
+      event.preventDefault();
+      openRoute(next);
+    }
+    window.addEventListener("ani-navigate", handleNavigation);
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      window.removeEventListener("ani-navigate", handleNavigation);
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, [route, session, !!player, bootstrapping]);
+
+  useEffect(() => {
+    document.querySelector(".app-shell")?.scrollTo({top: 0});
+  }, [route]);
 
   if (bootstrapping) {
     return <BootSplash />;
@@ -839,17 +944,12 @@ function App() {
 
   return (
     <div className={`app-shell route-${route} ${session.hosted ? "edition-web" : "edition-desktop"}`}>
-      <div
-        className="ambient-backdrop"
-        style={heroImage ? { backgroundImage: `url(${heroImage})` } : undefined}
-      />
-
-      <AppNavigation
+      {!player && !reading && <AppNavigation
         route={route}
         hosted={session.hosted}
         downloadCount={downloads.length}
         onNavigate={navigate}
-      />
+      />}
 
       <main>
         {error && (
@@ -860,147 +960,149 @@ function App() {
           />
         )}
 
-        <LayoutGroup id="ani-desk-navigation">
-        <AnimatePresence mode="wait" initial={false}>
-          {route === "home" && (
-            <motion.div key="home" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-              <HomeDashboard
-                query={query}
-                loading={loading}
-                onOpenSearch={openSearch}
-                continueItems={continueWatching.slice(0, 8)}
-                continueTotal={continueWatching.length}
-                discovery={discovery}
-                savedAnime={savedAnime.slice(0, 10)}
-                onOpenCatalog={openCatalogSearch}
-                onOpenAnime={(anime) => void openAnime(anime)}
-                onShowCatalog={() => navigate("catalog")}
-                onResumeHistory={(item) => void openHistoryItem(item)}
-                onShowHistory={continueWatching.length ? () => navigate("continue") : undefined}
-                onShowMyList={() => navigate("my-list")}
-                onShowDownloads={() => navigate("downloads")}
-                onShowSettings={() => navigate("settings")}
-                downloadCount={downloads.length}
-                session={session}
-                onShowAdmin={session.hosted && session.role === "admin" ? () => navigate("admin") : undefined}
-                onSignOut={session.hosted ? () => void signOut() : undefined}
-                myList={myList}
-                onToggleFavorite={toggleMyList}
-                onRemoveHistory={(item) => void removeHistoryItem(item)}
-              />
-            </motion.div>
-          )}
-
-          {route === "continue" && (
-            <HistoryPage
-              key="continue"
-              items={continueWatching}
-              onOpen={(item) => void openHistoryItem(item)}
-              onRemove={(item) => void removeHistoryItem(item)}
-              onBack={goBack}
-              myList={myList}
-              onToggleFavorite={(item) => toggleMyList(historyToAnime(item, myList))}
-            />
-          )}
-
-          {route === "my-list" && (
-            <MyListPage
-              key="my-list"
-              items={savedAnime}
-              onOpen={(anime) => void openAnime(anime)}
-              onRemove={(anime) => void removeFromMyList(anime)}
-              onBack={goBack}
-            />
-          )}
-
-          {route === "downloads" && (
-            <DownloadsPage
-              key="downloads"
-              downloads={downloads}
-              activeDownloads={episodeDownloads}
-              onBack={goBack}
-              onOpen={(id) => void openDownloadedFile(id)}
-              onReveal={(id) => void revealDownloadedFile(id)}
-              onDelete={(id) => void deleteDownloadedFile(id)}
-              onRefresh={() => void refreshDownloads()}
-            />
-          )}
-
-          {route === "admin" && session.hosted && session.role === "admin" && (
-            <AdminPage key="admin" currentUser={session} onBack={goBack} />
-          )}
-
-          {route === "settings" && (
-            <SettingsPage
-              key="settings"
-              theme={theme}
-              appScale={appScale}
-              appFont={appFont}
-              onBack={goBack}
-              onThemeChange={setTheme}
-              onScaleChange={setAppScale}
-              onFontChange={setAppFont}
-            />
-          )}
-
-          {route === "catalog" && (
-            <CatalogPage
-              key="catalog"
-              genres={discovery?.genres ?? []}
-              onBack={goBack}
-              onOpen={openCatalogSearch}
-            />
-          )}
-
-          {route === "search" && (
-            <SearchStage
-              key="search"
-              query={query}
-              results={catalogResults}
-              providerResults={providerResults}
-              catalogError={catalogSearchError}
-              loading={loading}
-              sources={sources}
-              languageGroup={languageGroup}
-              availability={availability}
-              selectedSource={selectedSource}
-              selectedCatalog={catalogSelection}
-              selectedAnime={searchSelection}
-              onQueryChange={setQuery}
-              onSearch={() => void searchCatalog()}
-              onLanguageChange={selectSearchLanguage}
-              onProviderSelect={(option) => void selectCatalogProvider(option)}
-              onProviderSourceSelect={selectProviderSource}
-              onOpenProviderAccess={(source) => void openProviderAccess(source)}
-              onCompleteProviderVerification={(source) => void completeProviderVerification(source)}
-              providerAccessPending={providerAccessPending}
-              onSelectProviderResult={selectProviderResult}
-              onSelectCatalog={selectCatalogResult}
+        {/* Native navigation must not wait for WebKit to finish an exit animation. */}
+        {route === "home" && (
+          <div key="home">
+            <HomeDashboard
+              onOpenSearch={openSearch}
+              continueItems={continueWatching.slice(0, 8)}
+              continueTotal={continueWatching.length}
+              discovery={discovery}
+              savedAnime={savedAnime.slice(0, 10)}
+              onOpenCatalog={openCatalogSearch}
               onOpenAnime={(anime) => void openAnime(anime)}
-              onDownload={(anime) => void openAnime(anime)}
-              onToggleMyList={(anime) => void toggleMyList(anime)}
-              onBack={goBack}
+              onShowCatalog={() => navigate("catalog")}
+              onResumeHistory={(item) => void openHistoryItem(item)}
+              onShowHistory={continueWatching.length ? () => navigate("continue") : undefined}
+              onShowMyList={() => navigate("my-list")}
+              session={session}
+              onShowAdmin={session.hosted && session.role === "admin" ? () => navigate("admin") : undefined}
+              onSignOut={session.hosted ? () => void signOut() : undefined}
               myList={myList}
+              onToggleFavorite={toggleMyList}
+              onRemoveHistory={(item) => void removeHistoryItem(item)}
             />
-          )}
+          </div>
+        )}
 
-          {route === "detail" && selectedAnime && (
-            <DetailPage
-              key={animeKey(selectedAnime.provider, selectedAnime.id)}
-              anime={selectedAnime}
-              episodes={episodes}
-              loading={loadingEpisodes}
-              isFavorite={selectedAnimeIsFavorite}
-              resumeHistory={resumeHistory}
-              onBack={goBack}
-              onToggleMyList={() => void toggleMyList(selectedAnime)}
-              onPlay={(episode, startTime) => void playEpisode(selectedAnime, episode, startTime)}
-              onDownload={(episode) => void downloadEpisode(selectedAnime, episode)}
-              downloadStates={episodeDownloads}
-            />
-          )}
-        </AnimatePresence>
-        </LayoutGroup>
+        {route==="manga" && <MangaLibrary onReading={setReading} initialSource={mangaFeed} onSources={()=>navigate("sources")}/>}
+        {route==="sources" && <SourceList sources={sources} onManga={feed=>navigate("manga",feed)}
+          onVideo={(video,save)=>void openLibraryVideo(video,save)}
+          onSearch={(source,group)=>{
+            setLanguageGroup(group);
+            setCatalogSelection(null);setQuery("");selectSource(source);setAllSources(false);navigate("search");
+          }}/>}
+        {route === "continue" && (
+          <HistoryPage
+            key="continue"
+            items={continueWatching}
+            onOpen={(item) => void openHistoryItem(item)}
+            onRemove={(item) => void removeHistoryItem(item)}
+            onBack={goBack}
+            myList={myList}
+            onToggleFavorite={(item) => toggleMyList(historyToAnime(item, myList))}
+          />
+        )}
+
+        {route === "my-list" && (
+          <MyListPage
+            key="my-list"
+            items={savedAnime}
+            onOpen={(anime) => void openAnime(anime)}
+            onRemove={(anime) => void removeFromMyList(anime)}
+            onBack={goBack}
+          />
+        )}
+
+        {route === "downloads" && (
+          <DownloadsPage
+            key="downloads"
+            downloads={downloads}
+            activeDownloads={episodeDownloads}
+            onBack={goBack}
+            onOpen={(id) => void openDownloadedFile(id)}
+            onReveal={(id) => void revealDownloadedFile(id)}
+            onDelete={(id) => void deleteDownloadedFile(id)}
+            onRefresh={() => void refreshDownloads()}
+          />
+        )}
+
+        {route === "admin" && session.hosted && session.role === "admin" && (
+          <AdminPage key="admin" currentUser={session} onBack={goBack} />
+        )}
+
+        {route === "settings" && (
+          <SettingsPage
+            key="settings"
+            theme={theme}
+            appScale={appScale}
+            appFont={appFont}
+            onBack={goBack}
+            onThemeChange={setTheme}
+            onScaleChange={setAppScale}
+            onFontChange={setAppFont}
+          />
+        )}
+
+        {route === "catalog" && (
+          <CatalogPage
+            key="catalog"
+            genres={discovery?.genres ?? []}
+            onBack={goBack}
+            onOpen={openCatalogSearch}
+          />
+        )}
+
+        {route === "search" && (
+          <SearchStage
+            key="search"
+            query={query}
+            results={catalogResults}
+            providerResults={providerResults}
+            catalogError={catalogSearchError}
+            loading={loading}
+            sources={sources}
+            languageGroup={languageGroup}
+            availability={availability}
+            selectedSource={selectedSource}
+            selectedCatalog={catalogSelection}
+            selectedAnime={searchSelection}
+            allSources={allSources}
+            onQueryChange={(value) => {
+              setCatalogSelection(null);
+              setQuery(value);
+            }}
+            onSearch={() => void searchCatalog()}
+            onLanguageChange={selectSearchLanguage}
+            onProviderSourceSelect={selectProviderSource}
+            onOpenProviderAccess={(source) => void openProviderAccess(source)}
+            onCompleteProviderVerification={(source) => void completeProviderVerification(source)}
+            providerAccessPending={providerAccessPending}
+            onSelectProviderResult={selectProviderResult}
+            onSelectCatalog={selectCatalogResult}
+            onOpenAnime={(anime) => void openAnime(anime)}
+            onDownload={(anime) => void openAnime(anime)}
+            onToggleMyList={(anime) => void toggleMyList(anime)}
+            onBack={goBack}
+            myList={myList}
+          />
+        )}
+
+        {route === "detail" && selectedAnime && (
+          <DetailPage
+            key={animeKey(selectedAnime.provider, selectedAnime.id)}
+            anime={selectedAnime}
+            episodes={episodes}
+            loading={loadingEpisodes}
+            isFavorite={selectedAnimeIsFavorite}
+            resumeHistory={resumeHistory}
+            onBack={goBack}
+            onToggleMyList={() => void toggleMyList(selectedAnime)}
+            onPlay={(episode, startTime) => void playEpisode(selectedAnime, episode, startTime)}
+            onDownload={(episode) => void downloadEpisode(selectedAnime, episode)}
+            downloadStates={episodeDownloads}
+          />
+        )}
       </main>
 
       <AnimatePresence>
@@ -1012,11 +1114,18 @@ function App() {
             onDismiss={() => setAppUpdate({ status: "idle" })}
           />
         )}
+        {pending && !player && <button className="playback-status" onClick={cancelPlayback} aria-label="Cancel playback">
+          <Loader2 size={18} className="spin" />{pending}<X size={16} />
+        </button>}
         {player && (
           <VideoPlayer
-            key="video-player"
+            key={player.playback.sessionId}
+            language={languageGroup}
+            pending={pending}
+            onSwitch={(position) => playEpisode(player.anime, player.episode, position, true)}
             context={player}
             onClose={() => {
+              cancelPlayback();
               setPlayer(null);
               void refreshShelfData();
             }}
@@ -1039,31 +1148,27 @@ function AppNavigation({
   onNavigate: (route: Route) => void;
 }) {
   const items: Array<{ route: Route; label: string; icon: ReactNode; badge?: number }> = [
-    { route: "home", label: "Home", icon: <House size={20} /> },
-    { route: "search", label: "Search", icon: <Search size={20} /> },
-    { route: "my-list", label: "My List", icon: <Star size={20} /> },
-    ...(!hosted
-      ? [{ route: "downloads" as Route, label: "Downloads", icon: <Download size={20} />, badge: downloadCount }]
-      : []),
-    { route: "settings", label: "Settings", icon: <Settings2 size={20} /> },
+    { route: "home", label: "Home", icon: <House size={17} /> },
+    { route: "catalog", label: "Browse", icon: <LayoutGrid size={17} /> },
+    { route: "my-list", label: "My List", icon: <Bookmark size={17} /> },
+    ...(!hosted ? [{ route: "downloads" as Route, label: "Downloads", icon: <Download size={17} />, badge: downloadCount }] : []),
+    { route:"manga",label:"Manga",icon:<BookOpen size={17}/> },
+    { route:"sources",label:"Sources",icon:<Layers size={17}/> },
+    { route: "search", label: "Search", icon: <Search size={19} /> },
+    { route: "settings", label: "Settings", icon: <Settings2 size={19} /> },
   ];
-
   return (
-    <nav className="app-navigation" aria-label="Primary navigation">
+    <nav className="app-navigation" aria-label="Primary navigation" data-tauri-drag-region="">
       <button className="app-navigation-brand" onClick={() => onNavigate("home")} aria-label="ani-desk home">
-        <img src={LOGO_SRC} alt="" />
-        <span>ani-desk</span>
+        <Clapperboard size={24} strokeWidth={2.3} /><span>ani-desk</span>
       </button>
       <div className="app-navigation-items">
         {items.map((item) => (
-          <button
-            key={item.route}
-            className={route === item.route ? "active" : ""}
+          <button key={item.route} className={route === item.route ? "active" : ""}
+            aria-label={item.label} title={item.label}
             aria-current={route === item.route ? "page" : undefined}
-            onClick={() => onNavigate(item.route)}
-          >
-            {item.icon}
-            <span>{item.label}</span>
+            onClick={() => onNavigate(item.route)}>
+            {item.icon}<span>{item.label}</span>
             {item.badge ? <b>{item.badge}</b> : null}
           </button>
         ))}
@@ -1090,7 +1195,7 @@ function SettingsPage({
   onFontChange: (font: AppFont) => void;
 }) {
   const themes: Array<{ id: AppTheme; name: string; description: string }> = [
-    { id: "obsidian", name: "Obsidian Cinema", description: "Warm black, restrained red, full artwork." },
+    { id: "obsidian", name: "Graphite", description: "Soft charcoal with cool highlights." },
     { id: "oled", name: "OLED Theatre", description: "Deeper surfaces for dark rooms and phones." },
     { id: "system", name: "Device Contrast", description: "Follows the device contrast preference." },
   ];
@@ -1106,20 +1211,20 @@ function SettingsPage({
   ];
 
   return (
-    <motion.section className="settings-page" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+    <section className="settings-page">
       <header className="settings-header">
         <IconButton label="Back" onClick={onBack}><ArrowLeft size={21} /></IconButton>
         <div>
           <p>Appearance</p>
           <h1>Settings</h1>
-          <span>Choose the theme, interface size, and Vietnamese-compatible reading font for this device.</span>
+          <span>Customize how ani-desk looks on this device.</span>
         </div>
       </header>
 
       <div className="settings-edit-grid">
         <section className="settings-edit-card settings-theme-card">
           <div className="settings-section-heading">
-            <div><h2>Theme</h2><p>The black icon and restrained red accent remain consistent.</p></div>
+            <div><h2>Theme</h2><p>Choose a background for your library.</p></div>
           </div>
           <div className="theme-options" role="radiogroup" aria-label="Application theme">
             {themes.map((option) => (
@@ -1160,16 +1265,8 @@ function SettingsPage({
           </div>
         </section>
       </div>
-    </motion.section>
+    </section>
   );
-}
-
-function providerStatusLabel(source: Source) {
-  if (source.status === "healthy") return "Healthy";
-  if (source.status === "degraded") return "Limited";
-  if (source.status === "unavailable" && source.verificationUrl) return "Verify";
-  if (source.status === "unavailable") return "Offline";
-  return "Checking";
 }
 
 function LoginScreen({
@@ -1248,13 +1345,12 @@ function LoginScreen({
 function BootSplash() {
   return (
     <div className="boot-screen">
-      <motion.img
-        src={LOGO_SRC}
-        alt="ani-desk"
+      <motion.div
+        className="boot-brand"
         initial={{ opacity: 0, scale: 0.9, rotate: -2 }}
         animate={{ opacity: 1, scale: [0.9, 1.03, 1], rotate: 0 }}
         transition={{ duration: 1.1, ease: "easeOut" }}
-      />
+      ><Clapperboard size={46} />ani-desk</motion.div>
       <motion.div
         className="boot-progress"
         initial={{ scaleX: 0 }}
@@ -1364,8 +1460,6 @@ function UpdatePrompt({
 }
 
 function HomeDashboard({
-  query,
-  loading,
   onOpenSearch,
   continueItems,
   continueTotal,
@@ -1377,9 +1471,6 @@ function HomeDashboard({
   onResumeHistory,
   onShowHistory,
   onShowMyList,
-  onShowDownloads,
-  onShowSettings,
-  downloadCount,
   session,
   onShowAdmin,
   onSignOut,
@@ -1387,8 +1478,6 @@ function HomeDashboard({
   onToggleFavorite,
   onRemoveHistory,
 }: {
-  query: string;
-  loading: boolean;
   onOpenSearch: () => void;
   continueItems: WatchHistory[];
   continueTotal: number;
@@ -1400,9 +1489,6 @@ function HomeDashboard({
   onResumeHistory: (item: WatchHistory) => void;
   onShowHistory?: () => void;
   onShowMyList: () => void;
-  onShowDownloads: () => void;
-  onShowSettings: () => void;
-  downloadCount: number;
   session: SessionUser;
   onShowAdmin?: () => void;
   onSignOut?: () => void;
@@ -1415,26 +1501,22 @@ function HomeDashboard({
   const [featurePaused, setFeaturePaused] = useState(false);
   const [featureInteracting, setFeatureInteracting] = useState(false);
   const [documentVisible, setDocumentVisible] = useState(!document.hidden);
-  const featureSlides = useMemo<HomeFeatureSlide[]>(() => [
-    ...(discovery?.trending ?? []).slice(0, 10).map((item) => ({
+  const featureSlides = useMemo<HomeFeatureSlide[]>(() => {
+    const trending = discovery?.trending ?? [];
+    const banners = trending.filter(item => item.bannerUrl);
+    return (banners.length ? banners : trending).slice(0, 6).map((item) => ({
       id: `trending:${item.catalogId}`,
-      kind: "trending" as const,
       title: item.title,
       image: item.bannerUrl || item.coverUrl || LOGO_SRC,
-      description: plainDescription(item.description) || "Open the title, choose a provider, and see the episodes available to your family.",
-      context: "Trending on AniList",
-      progress: 0,
+      description: plainDescription(item.description).split(/\s*\(Source:/)[0],
       catalog: item,
-    })),
-  ], [discovery?.trending]);
+    }));
+  }, [discovery?.trending]);
   const featured = featureSlides[featureIndex] ?? featureSlides[0] ?? {
     id: "ani-desk",
-    kind: "trending" as const,
     title: "ani-desk",
-    image: LOGO_SRC,
-    description: "Choose one provider catalog, find an episode, and settle in.",
-    context: "Private family theatre",
-    progress: 0,
+    image: "",
+    description: "",
   };
 
   useEffect(() => {
@@ -1451,10 +1533,15 @@ function HomeDashboard({
     if (shouldReduceMotion || featurePaused || featureInteracting || !documentVisible || featureSlides.length < 2) return undefined;
     const interval = window.setInterval(() => {
       setFeatureIndex((current) => (current + 1) % featureSlides.length);
-    }, 6500);
+    }, 9500);
     return () => window.clearInterval(interval);
   }, [shouldReduceMotion, featurePaused, featureInteracting, documentVisible, featureSlides.length]);
 
+  const current = featured.catalog;
+  const saved = current ? myList.find((item) => item.catalogId === current.catalogId) : undefined;
+  const metadata = [current?.seasonYear, current?.format?.replace("_", " "),
+    current?.totalEpisodes && current.totalEpisodes > 1 ? `${current.totalEpisodes} episodes` : null,
+    ...(current?.genres.slice(0, 2) ?? [])].filter(Boolean);
   function showPreviousFeature() {
     setFeatureIndex((current) => (current - 1 + featureSlides.length) % featureSlides.length);
   }
@@ -1465,7 +1552,6 @@ function HomeDashboard({
 
   return (
     <section className="home-dashboard">
-      <img className="home-stage-watermark" src={LOGO_SRC} alt="" aria-hidden="true" />
       <motion.div
         className="home-command-center"
         initial="hidden"
@@ -1486,11 +1572,11 @@ function HomeDashboard({
           },
         }}
       >
-        <AnimatePresence mode="wait" initial={false}>
+        <AnimatePresence initial={false}>
           <motion.div
             key={featured.id}
             className="home-feature-art"
-            style={{ backgroundImage: `url(${featured.image})` }}
+            style={featured.image ? { backgroundImage: `url(${featured.image})` } : undefined}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -1508,36 +1594,41 @@ function HomeDashboard({
             exit={{ opacity: 0 }}
             transition={{ duration: shouldReduceMotion ? 0.15 : 0.28 }}
           >
-            <p className="home-feature-context">{featured.context}</p>
-            <h1>{featured.title}</h1>
-            <p className="home-feature-description">{featured.description}</p>
-            <div className="home-feature-actions">
-              {featured.catalog ? (
-                <button className="primary" onClick={() => onOpenCatalog(featured.catalog!)}>
-                  <Play size={18} fill="currentColor" /> Watch now
-                </button>
-              ) : null}
-            </div>
+            {current ? (
+              <>
+                <p className="home-feature-context"><span /> Featured</p>
+                <h1 className={current.title.length > 34 ? "long-title" : undefined}>{current.title}</h1>
+                <div className="feature-meta">
+                  {metadata.map((value) => <span key={value}>{value}</span>)}
+                </div>
+                {featured.description && <p className="home-feature-description">{featured.description}</p>}
+                <div className="home-feature-actions">
+                  <button className="primary" onClick={() => onOpenCatalog(current)}>
+                    <Play size={17} fill="currentColor" /> Watch options
+                  </button>
+                  <button className="glass-action" aria-pressed={!!saved}
+                    title={saved ? "Remove from My List" : "Add to My List"}
+                    aria-label={saved ? "Remove from My List" : "Add to My List"}
+                    onClick={() => onToggleFavorite(saved ? favoriteToAnime(saved) : {
+                      id: String(current.catalogId), catalogId: current.catalogId, provider: "Catalog",
+                      title: current.title, coverUrl: current.coverUrl, bannerUrl: current.bannerUrl,
+                      totalEpisodes: current.totalEpisodes, synopsis: current.description, language: "Catalog", isFavorite: false,
+                    })}>
+                    {saved ? <Check size={21} /> : <Plus size={21} />}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <><h1>ani-desk</h1><button className="primary" onClick={onOpenSearch}><Search size={18} /> Search</button></>
+            )}
           </motion.div>
         </AnimatePresence>
-        <motion.div className="home-command-actions" variants={shouldReduceMotion ? { hidden: { opacity: 0 }, show: { opacity: 1 } } : fadeUpVariant}>
-          <button
-            className="hero-search-trigger home-command-search"
-            onClick={onOpenSearch}
-          >
-            <Search size={20} />
-            <span>{query.trim() || "Search anime, films, OVAs..."}</span>
-            {loading ? <Loader2 className="spin" size={18} /> : <ChevronRight size={19} />}
-          </button>
-          <p className="home-command-hint">Search stays attached to the provider you choose.</p>
-          <div className="home-command-shortcuts">
-            <button onClick={onShowMyList}><Star size={16} /> My List</button>
-            {!session.hosted && <button onClick={onShowDownloads}><HardDrive size={16} /> Downloads <span>{downloadCount}</span></button>}
-            <button onClick={onShowSettings}><Settings2 size={16} /> Settings</button>
+        {session.hosted && (
+          <div className="hosted-controls">
             {onShowAdmin && <button onClick={onShowAdmin}><ShieldCheck size={16} /> Users</button>}
             {onSignOut && <button onClick={onSignOut}><LogOut size={16} /> Sign out {session.username}</button>}
           </div>
-        </motion.div>
+        )}
         {featureSlides.length > 1 ? (
           <div className="home-feature-controls" aria-label="Featured title controls">
             <button onClick={showPreviousFeature} aria-label="Previous featured title"><ChevronLeft size={17} /></button>
@@ -1563,7 +1654,7 @@ function HomeDashboard({
       </motion.div>
 
       <div className="dashboard-shelves">
-        <ContinueWatchingRow
+        {continueItems.length > 0 && <ContinueWatchingRow
           items={continueItems}
           total={continueTotal}
           onOpen={onResumeHistory}
@@ -1571,7 +1662,7 @@ function HomeDashboard({
           myList={myList}
           onToggleFavorite={(item) => onToggleFavorite(historyToAnime(item, myList))}
           onRemove={onRemoveHistory}
-        />
+        />}
         <CatalogRow
           title="Trending Now"
           items={discovery?.trending ?? []}
@@ -1579,7 +1670,9 @@ function HomeDashboard({
           onOpen={onOpenCatalog}
           onShowMore={onShowCatalog}
         />
-        <AnimeRow
+        {!!discovery?.popularThisSeason.length && <CatalogRow
+          title="Popular This Season" items={discovery.popularThisSeason} onOpen={onOpenCatalog} />}
+        {savedAnime.length > 0 && <AnimeRow
           title="My List"
           items={savedAnime}
           onOpen={onOpenAnime}
@@ -1589,7 +1682,7 @@ function HomeDashboard({
           onRemove={onToggleFavorite}
           emptyTitle="Your list is empty"
           emptySubtitle="Search and add titles to keep them here."
-        />
+        />}
       </div>
     </section>
   );
@@ -1616,7 +1709,7 @@ function CatalogRow({
 }) {
   return (
     <motion.section className="content-row catalog-row" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
-      <div className="row-heading"><h2>{title}</h2>{controls}{onShowMore && <button onClick={onShowMore}>Show More <ChevronRight size={17} /></button>}</div>
+      <div className="row-heading"><h2>{title}</h2>{controls}{onShowMore && <button onClick={onShowMore}>See All <ChevronRight size={14} /></button>}</div>
       <div className={items.length || loading ? "card-row" : "card-row empty-row"}>
         {loading
           ? Array.from({ length: 9 }).map((_, index) => <div className="catalog-card skeleton" key={index} />)
@@ -1629,9 +1722,9 @@ function CatalogRow({
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: Math.min(index * 0.025, 0.15) }}
             >
-              <img src={anime.coverUrl || LOGO_SRC} alt="" onError={useLogoFallback} />
+              <img src={anime.coverUrl || LOGO_SRC} alt="" onError={showLogoFallback} />
               <span>{anime.title}</span>
-              <small>{anime.personalMatch != null ? `${anime.personalMatch}% match` : anime.score ? `${anime.score}% score` : anime.format || "Anime"}</small>
+              <small>{[anime.genres[0], anime.seasonYear].filter(Boolean).join(" · ")}</small>
             </motion.button>
           )) : <ShelfEmptyCard title={emptyTitle || "Nothing here yet"} subtitle={emptySubtitle || "Try another catalog filter."} />}
       </div>
@@ -1825,10 +1918,10 @@ function CatalogPage({
   }
 
   return (
-    <motion.section className="catalog-browser" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
+    <section className="catalog-browser">
       <header className="catalog-browser-header">
         <IconButton label="Back" onClick={onBack}><ArrowLeft size={21} /></IconButton>
-        <div><span>AniList discovery</span><h1>Trending catalog</h1><p>Refine the live catalog, then rank this page locally for your taste.</p></div>
+        <div><h1>Browse</h1></div>
       </header>
       <div className="catalog-filter-bar">
         <label className="catalog-sort-control"><span>Order</span><select value={sort} onChange={(event) => { setPage(1); setSort(event.target.value); }} aria-label="Sort catalog">
@@ -1862,9 +1955,9 @@ function CatalogPage({
           ? Array.from({ length: 12 }, (_, index) => <div className="catalog-card skeleton" key={index} />)
           : visibleItems.map((anime) => (
             <button className="catalog-card" key={anime.catalogId} onClick={() => onOpen(anime)}>
-              <img src={anime.coverUrl || LOGO_SRC} alt="" onError={useLogoFallback} />
+              <img src={anime.coverUrl || LOGO_SRC} alt="" onError={showLogoFallback} />
               <span>{anime.title}</span>
-              <small>{anime.personalMatch != null ? `${anime.personalMatch}% match` : anime.score ? `${anime.score}% score` : anime.format || "Anime"}</small>
+              <small>{[anime.genres[0], anime.seasonYear].filter(Boolean).join(" · ")}</small>
             </button>
           ))}
       </div>
@@ -1873,350 +1966,7 @@ function CatalogPage({
         <span>Page {page}</span>
         <button disabled={!hasNextPage || loading} onClick={() => setPage((value) => value + 1)}>Next</button>
       </footer>
-    </motion.section>
-  );
-}
-
-function SearchStage({
-  query,
-  results,
-  providerResults,
-  catalogError,
-  loading,
-  sources,
-  languageGroup,
-  availability,
-  selectedSource,
-  selectedCatalog,
-  selectedAnime,
-  onQueryChange,
-  onSearch,
-  onLanguageChange,
-  onProviderSelect,
-  onProviderSourceSelect,
-  onOpenProviderAccess,
-  onCompleteProviderVerification,
-  providerAccessPending,
-  onSelectProviderResult,
-  onSelectCatalog,
-  onOpenAnime,
-  onDownload,
-  onToggleMyList,
-  onBack,
-  myList,
-}: {
-  query: string;
-  results: CatalogAnime[];
-  providerResults: Anime[];
-  catalogError: AppError | null;
-  loading: boolean;
-  sources: Source[];
-  languageGroup: "english" | "vietnamese";
-  availability: ProviderAvailability[];
-  selectedSource: Source | null;
-  selectedCatalog: CatalogAnime | null;
-  selectedAnime: Anime | null;
-  onQueryChange: (query: string) => void;
-  onSearch: () => void;
-  onLanguageChange: (language: "english" | "vietnamese") => void;
-  onProviderSelect: (option: ProviderAvailability) => void;
-  onProviderSourceSelect: (source: Source) => void;
-  onOpenProviderAccess: (source: Source) => void;
-  onCompleteProviderVerification: (source: Source) => void;
-  providerAccessPending: string | null;
-  onSelectProviderResult: (anime: Anime) => void;
-  onSelectCatalog: (anime: CatalogAnime) => void;
-  onOpenAnime: (anime: Anime) => void;
-  onDownload: (anime: Anime) => void;
-  onToggleMyList: (anime: Anime) => void;
-  onBack: () => void;
-  myList: Favorite[];
-}) {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const [mobilePreviewOpen, setMobilePreviewOpen] = useState(Boolean(selectedCatalog));
-  const previewImage =
-    selectedCatalog?.bannerUrl ||
-    selectedAnime?.bannerUrl ||
-    selectedCatalog?.coverUrl ||
-    selectedAnime?.coverUrl ||
-    LOGO_SRC;
-  const languageSources = sources.filter((source) => source.languageGroup === languageGroup);
-  const previewTitle = selectedCatalog?.title ?? selectedAnime?.title ?? "";
-  const previewDescription = selectedCatalog?.description ?? selectedAnime?.synopsis ?? "";
-  const previewMeta = selectedCatalog
-    ? {
-        episodes: selectedCatalog.totalEpisodes,
-        category: selectedCatalog.genres.slice(0, 2).join(" / ") || selectedCatalog.format || "Uncategorized",
-      }
-    : {
-        episodes: selectedAnime?.totalEpisodes,
-        category: selectedAnime?.provider ?? "Provider result",
-      };
-  const recoverySource = selectedSource?.status === "unavailable" && (selectedSource.verificationUrl || selectedSource.websiteUrl)
-    ? selectedSource
-    : null;
-
-  function setMobileSearchStep(previewOpen: boolean) {
-    setMobilePreviewOpen(previewOpen);
-    if (!window.matchMedia("(max-width: 760px)").matches) return;
-    window.requestAnimationFrame(() => {
-      inputRef.current
-        ?.closest(".search-stage")
-        ?.querySelector(".search-layout")
-        ?.scrollIntoView({ behavior: "auto", block: "nearest" });
-    });
-  }
-
-  useEffect(() => {
-    setMobilePreviewOpen(false);
-  }, [query]);
-
-  useEffect(() => {
-    if (selectedCatalog) setMobilePreviewOpen(true);
-  }, [selectedCatalog]);
-
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
-
-  return (
-    <motion.section
-      className="search-stage"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-    >
-      <img className="search-stage-watermark" src={LOGO_SRC} alt="" aria-hidden="true" />
-      <div className="search-command-panel">
-        <div className="search-header">
-          <IconButton label="Back" onClick={onBack}>
-            <ArrowLeft size={21} />
-          </IconButton>
-          <div className="search-input-shell">
-            <Search size={20} />
-            <input
-              ref={inputRef}
-              value={query}
-              placeholder="Search anime, films, OVAs..."
-              onChange={(event) => onQueryChange(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") onSearch();
-              }}
-            />
-            {loading && <Loader2 className="spin" size={19} />}
-          </div>
-        </div>
-        <div className="search-source-row">
-          <div className="language-switch" aria-label="Subtitle language">
-            <button className={languageGroup === "english" ? "active" : ""} onClick={() => onLanguageChange("english")}>English</button>
-            <button className={languageGroup === "vietnamese" ? "active" : ""} onClick={() => onLanguageChange("vietnamese")}>Vietnamese</button>
-          </div>
-          <div className="availability-strip" aria-label="Available providers">
-            {languageSources.map((source) => {
-              const option = availability.find((item) => item.provider === source.name);
-              const hasDirectResult = providerResults.some((anime) => anime.provider === source.name);
-              const recoverable = Boolean(source.verificationUrl || source.websiteUrl);
-              const enabled = source.capabilities.search && (source.status !== "unavailable" || recoverable);
-              const isActive = selectedSource?.name === source.name || selectedAnime?.provider === source.name;
-              return (
-                <button
-                  key={source.name}
-                  className={isActive ? "provider-chip active" : "provider-chip"}
-                  disabled={!enabled}
-                  title={source.failureCode || option?.failureCode || undefined}
-                  onClick={() => onProviderSourceSelect(source)}
-                >
-                  <i className={`health-dot ${source.status}`} />
-                  <strong>{source.name}</strong>
-                  <span>{source.status === "unavailable" && source.verificationUrl ? "Verify / Xác minh" : enabled ? (hasDirectResult ? "Results" : "Search") : "Unavailable"}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {recoverySource && (
-        <aside className="provider-recovery" aria-live="polite">
-          <div className="provider-recovery-icon"><AlertTriangle size={20} /></div>
-          <div>
-            <strong>{recoverySource.verificationUrl ? "Provider verification / Xác minh nguồn" : "Provider website / Trang nguồn"}</strong>
-            <p>
-              {recoverySource.verificationUrl
-                ? `Open ${recoverySource.name}, complete Cloudflare manually, then return here and retry. Mở ${recoverySource.name}, tự hoàn tất Cloudflare, sau đó quay lại và thử lại.`
-                : `${recoverySource.name} cannot play inside ani-desk right now. Open its website as a fallback. Hiện chưa thể phát ${recoverySource.name} trong ani-desk; hãy mở trang nguồn để xem thủ công.`}
-            </p>
-          </div>
-          <div className="provider-recovery-actions">
-            <button
-              onClick={() => onOpenProviderAccess(recoverySource)}
-              disabled={providerAccessPending !== null}
-            >
-              {providerAccessPending === `open:${recoverySource.name}` ? <Loader2 className="spin" size={16} /> : null}
-              Open site / Mở trang
-            </button>
-            {recoverySource.verificationUrl && (
-              <button
-                className="primary"
-                onClick={() => onCompleteProviderVerification(recoverySource)}
-                disabled={providerAccessPending !== null}
-              >
-                {providerAccessPending === `retry:${recoverySource.name}` ? <Loader2 className="spin" size={16} /> : null}
-                I finished — retry / Đã xong — thử lại
-              </button>
-            )}
-          </div>
-        </aside>
-      )}
-
-      {query.trim().length < 2 && !recoverySource && (
-        <motion.section
-          className="search-welcome"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-        >
-          <div className="search-welcome-copy">
-            <h1>Search {selectedSource?.name ?? "a provider"}</h1>
-            <p>Type at least two letters. Your query stays in place when you switch language or source.</p>
-            <div className="search-suggestions" aria-label="Search suggestions">
-              {["One Piece", "Naruto", "Your Name"].map((suggestion) => (
-                <button
-                  type="button"
-                  key={suggestion}
-                  onClick={() => {
-                    onQueryChange(suggestion);
-                    inputRef.current?.focus();
-                  }}
-                >
-                  <Search size={15} />
-                  {suggestion}
-                </button>
-              ))}
-            </div>
-          </div>
-          <aside className="search-welcome-provider">
-            <Film size={22} />
-            <div>
-              <strong>{selectedSource?.name ?? "Choose a provider"}</strong>
-              <span>{selectedSource ? `${selectedSource.language} · ${providerStatusLabel(selectedSource)}` : "Select a source above to search its catalog."}</span>
-            </div>
-          </aside>
-        </motion.section>
-      )}
-
-      {query.trim().length >= 2 && (
-        <div className={`search-layout${mobilePreviewOpen ? " mobile-preview-open" : ""}`}>
-          <aside className="search-results-pane">
-            <div className="pane-title">
-              <span>{selectedSource ? `${selectedSource.name} Results` : "Choose Provider"}</span>
-              <strong>{providerResults.length}</strong>
-            </div>
-            {providerResults.map((anime, index) => {
-              const active = selectedAnime && !selectedCatalog && animeKey(selectedAnime.provider, selectedAnime.id) === animeKey(anime.provider, anime.id);
-              return (
-                <motion.button
-                  className={active ? "search-result active" : "search-result"}
-                  key={animeKey(anime.provider, anime.id)}
-                  onClick={() => {
-                    onSelectProviderResult(anime);
-                    setMobileSearchStep(true);
-                  }}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ duration: 0.16, delay: Math.min(index * 0.01, 0.08) }}
-                >
-                  <img src={anime.coverUrl || LOGO_SRC} alt="" onError={useLogoFallback} />
-                  <span>{anime.title}</span>
-                  <small>{anime.provider} / {anime.language}</small>
-                </motion.button>
-              );
-            })}
-            {catalogError && (
-              <div className="inline-status">
-                <strong>{catalogError.code}</strong>
-                <span>{catalogError.message}</span>
-              </div>
-            )}
-            {loading && !providerResults.length ? (
-              Array.from({ length: 9 }).map((_, index) => <div className="result-skeleton" key={index} />)
-            ) : (
-              !providerResults.length && <EmptyPanel title={query.trim().length < 2 ? "ani-desk" : "No results"} compact />
-            )}
-
-
-          </aside>
-
-          <AnimatePresence mode="wait">
-            <motion.div
-              className="search-preview"
-              key={selectedCatalog?.catalogId ?? (selectedAnime ? animeKey(selectedAnime.provider, selectedAnime.id) : "empty")}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.22, ease: "easeOut" }}
-            >
-              <button
-                type="button"
-                className="mobile-preview-back"
-                onClick={() => setMobileSearchStep(false)}
-              >
-                <ArrowLeft size={18} />
-                Results
-              </button>
-              {selectedCatalog || selectedAnime ? (
-                <>
-                  <div className="preview-art" style={{ backgroundImage: `url(${previewImage})` }} />
-                  <div className="preview-copy">
-                    <p className="eyebrow">{selectedAnime ? `${selectedAnime.provider} / ${selectedAnime.language}` : "Catalog title"}</p>
-                    <h1>{previewTitle}</h1>
-                    <p>{plainDescription(previewDescription) || "No synopsis is available for this title."}</p>
-                    <div className="preview-meta">
-                      <span><Film size={16} /> {previewMeta.episodes ? `${previewMeta.episodes} episodes` : selectedCatalog?.format || "Title"}</span>
-                      <span><SlidersHorizontal size={16} /> {previewMeta.category}</span>
-                    </div>
-                    <div className="detail-actions">
-                      <button className="primary" disabled={!selectedAnime} onClick={() => selectedAnime && onOpenAnime(selectedAnime)}>
-                        <Play size={18} />
-                        {selectedAnime ? "Open" : "Unavailable"}
-                      </button>
-                      <button onClick={() => {
-                        const current = selectedAnime ?? catalogOnlyAnime(selectedCatalog!);
-                        onToggleMyList(current);
-                      }}>
-                        {(() => {
-                          const current = selectedAnime ?? catalogOnlyAnime(selectedCatalog!);
-                          const isFavorite = current.isFavorite || myList.some((item) => item.animeId === animeKey(current.provider, current.id));
-                          return (
-                            <>
-                              <Star size={18} fill={isFavorite ? "var(--red)" : "none"} style={{ color: "var(--red)" }} />
-                              {isFavorite ? "In My List" : "My List"}
-                            </>
-                          );
-                        })()}
-                      </button>
-                      <button
-                        disabled={!selectedAnime}
-                        aria-label="Choose an episode to download"
-                        title="Choose an episode to download"
-                        onClick={() => selectedAnime && onDownload(selectedAnime)}
-                      >
-                        <Download size={18} />
-                        Download
-                      </button>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <EmptyPanel title="ani-desk" />
-              )}
-            </motion.div>
-          </AnimatePresence>
-        </div>
-      )}
-    </motion.section>
+    </section>
   );
 }
 
@@ -2309,7 +2059,7 @@ function MyListPage({
       count={items.length}
       filter={filter}
       sort={sort}
-      empty="Your My List is empty."
+      empty="Save a show to see it here."
       onBack={onBack}
       onFilterChange={setFilter}
       onSortChange={setSort}
@@ -2354,12 +2104,7 @@ function DownloadsPage({
   const availableCount = downloads.filter((item) => item.fileExists).length;
 
   return (
-    <motion.section
-      className="downloads-page"
-      initial={{ opacity: 0, y: 18 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -12 }}
-    >
+    <section className="downloads-page">
       <header className="downloads-header">
         <IconButton label="Back" onClick={onBack}>
           <ArrowLeft size={21} />
@@ -2393,7 +2138,7 @@ function DownloadsPage({
             {active.map((item) => (
               <article className={`download-active-card ${item.status}`} key={item.key}>
                 <div className="download-cover">
-                  <img src={item.coverUrl || LOGO_SRC} alt="" onError={useLogoFallback} />
+                  <img src={item.coverUrl || LOGO_SRC} alt="" onError={showLogoFallback} />
                   {item.status === "error" ? <AlertTriangle size={20} /> : <Download size={20} />}
                 </div>
                 <div className="download-copy">
@@ -2419,7 +2164,7 @@ function DownloadsPage({
           <div className="download-library-list">
             {downloads.map((item) => (
               <motion.article layout className={item.fileExists ? "download-library-row" : "download-library-row missing"} key={item.id}>
-                <img src={item.coverUrl || LOGO_SRC} alt="" onError={useLogoFallback} />
+                <img src={item.coverUrl || LOGO_SRC} alt="" onError={showLogoFallback} />
                 <div className="download-library-copy">
                   <span>{item.provider} · {formatDownloadDate(item.completedAt)}</span>
                   <strong>{item.animeTitle}</strong>
@@ -2430,6 +2175,7 @@ function DownloadsPage({
                   <button className="primary" disabled={!item.fileExists} onClick={() => onOpen(item.id)}>
                     <Play size={16} fill="currentColor" /> Play
                   </button>
+                  <button disabled={!item.fileExists} onClick={() => void api.openDownload(item.id).catch(() => onRefresh())} title="Open in your default video player">External</button>
                   <button disabled={!item.fileExists} onClick={() => onReveal(item.id)} title="Show in Finder or Explorer">
                     <FolderOpen size={17} /> <span>Show</span>
                   </button>
@@ -2459,7 +2205,7 @@ function DownloadsPage({
           </div>
         )}
       </section>
-    </motion.section>
+    </section>
   );
 }
 
@@ -2505,7 +2251,7 @@ function AdminPage({ currentUser, onBack }: { currentUser: SessionUser; onBack: 
   }
 
   return (
-    <motion.section className="admin-page" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }}>
+    <section className="admin-page">
       <header className="admin-header">
         <IconButton label="Back" onClick={onBack}><ArrowLeft size={21} /></IconButton>
         <div><p className="eyebrow">Administrator</p><h1>People & access</h1><p>Create accounts and control who can use this ani-desk web space.</p></div>
@@ -2532,7 +2278,7 @@ function AdminPage({ currentUser, onBack }: { currentUser: SessionUser; onBack: 
           )}
         </section>
       </div>
-    </motion.section>
+    </section>
   );
 }
 
@@ -2622,7 +2368,7 @@ function ShelfPageShell({
   children: ReactNode;
 }) {
   return (
-    <motion.section className={`grid-page ${className || ""}`} initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }}>
+    <section className={`grid-page ${className || ""}`}>
       <div className="page-title-row">
         <IconButton label="Back" onClick={onBack}>
           <ArrowLeft size={21} />
@@ -2633,7 +2379,7 @@ function ShelfPageShell({
         </div>
       </div>
 
-      <div className="shelf-toolbar">
+      {count > 0 && <div className="shelf-toolbar">
         <label>
           <Search size={18} />
           <input value={filter} placeholder="Filter titles..." onChange={(event) => onFilterChange(event.target.value)} />
@@ -2643,10 +2389,16 @@ function ShelfPageShell({
           <option value="title">Title</option>
           <option value="provider">Provider</option>
         </select>
-      </div>
+      </div>}
 
-      {count ? <div className="poster-grid">{children}</div> : <p className="empty-state">{empty}</p>}
-    </motion.section>
+      {count ? <div className="poster-grid">{children}</div> : (
+        <div className="shelf-empty">
+          {className === "history-page" ? <Clock size={44} /> : <Bookmark size={44} />}
+          <h2>{empty}</h2>
+          <button onClick={onBack}><ArrowLeft size={16} /> Go back</button>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -2666,7 +2418,7 @@ function AnimeCard({
   return (
     <motion.article whileHover={{ scale: 1.04, y: -8 }} className="poster-card">
       <button className="poster-click" onClick={() => onOpen(anime)}>
-        <img src={anime.coverUrl || LOGO_SRC} alt="" loading="lazy" onError={useLogoFallback} />
+        <img src={anime.coverUrl || LOGO_SRC} alt="" loading="lazy" onError={showLogoFallback} />
         <span>{anime.title}</span>
         <small>{anime.provider} / {anime.language}</small>
       </button>
@@ -2720,7 +2472,7 @@ function HistoryCard({
     <motion.article whileHover={{ scale: 1.035, y: -7 }} className="poster-card history">
       <button className="poster-click" onClick={() => onOpen(item)}>
         <div className="poster-image-wrapper">
-          <img src={item.coverUrl || LOGO_SRC} alt="" loading="lazy" onError={useLogoFallback} />
+          <img src={item.coverUrl || LOGO_SRC} alt="" loading="lazy" onError={showLogoFallback} />
           <div className="play-overlay">
             <Film size={28} />
           </div>
@@ -2872,13 +2624,7 @@ function DetailPage({
   }
 
   return (
-    <motion.section
-      className="detail-page"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-    >
+    <section className="detail-page">
       <div className="detail-page-shell">
         <div className="detail-chooser-grid" style={{ "--detail-bg": `url(${anime.bannerUrl || anime.coverUrl || LOGO_SRC})` } as React.CSSProperties}>
           <aside className="episode-range-panel">
@@ -2962,7 +2708,8 @@ function DetailPage({
                 <Search size={17} />
                 <input
                   value={episodeQuery}
-                  placeholder="Find episode by number or title"
+                  aria-label="Find episode by number or title"
+                  placeholder="Find episode"
                   onChange={(event) => setEpisodeQuery(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key !== "Enter" || !/^\d+$/.test(episodeQuery.trim())) return;
@@ -3020,7 +2767,7 @@ function DetailPage({
                         whileTap={{ scale: 0.995 }}
                       >
                         <span className="episode-thumb">
-                          {episode.thumbnail ? <img src={episode.thumbnail} alt="" loading="lazy" onError={useLogoFallback} /> : <Play size={18} />}
+                          {episode.thumbnail ? <img src={episode.thumbnail} alt="" loading="lazy" onError={showLogoFallback} /> : <Play size={18} />}
                         </span>
                         <span className="episode-row-copy">
                           <strong>Episode {episode.number}</strong>
@@ -3052,7 +2799,7 @@ function DetailPage({
           <aside className="detail-info-panel">
             <div className="detail-poster-stage">
               <div className="detail-poster-glow" style={{ backgroundImage: `url(${anime.bannerUrl || anime.coverUrl || LOGO_SRC})` }} />
-              <img src={anime.coverUrl || LOGO_SRC} alt="" onError={useLogoFallback} />
+              <img src={anime.coverUrl || LOGO_SRC} alt="" onError={showLogoFallback} />
             </div>
             <div className="detail-info-copy">
               <p className="eyebrow">{anime.provider} / {anime.language}</p>
@@ -3112,543 +2859,7 @@ function DetailPage({
           </aside>
         </div>
       </div>
-    </motion.section>
-  );
-}
-
-function VideoPlayer({ context, onClose }: { context: PlayerContext; onClose: () => void }) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const hlsRef = useRef<Hls | null>(null);
-  const dashRef = useRef<MediaPlayerClass | null>(null);
-  const qualityRef = useRef("auto");
-  const savingAtRef = useRef(0);
-  const controlsTimerRef = useRef<number | null>(null);
-  const skipFeedbackTimerRef = useRef<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [quality, setQuality] = useState("auto");
-  const [levels, setLevels] = useState<QualityLevel[]>([]);
-  const [showControls, setShowControls] = useState(true);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(context.startTime);
-  const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(1);
-  const [muted, setMuted] = useState(false);
-  const [skipFeedback, setSkipFeedback] = useState<{ amount: number; id: number } | null>(null);
-  const streamIsHls = context.playback.streamKind === "hls" || context.playback.originalUrl.toLowerCase().includes(".m3u8");
-  const streamIsDash = context.playback.streamKind === "dash" || context.playback.originalUrl.toLowerCase().includes(".mpd");
-  const subtitleTracks = context.playback.subtitles.filter((item) => item.url);
-  const [subtitle, setSubtitle] = useState(subtitleTracks.length ? "0" : "off");
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    let disposed = false;
-    let networkRetries = 0;
-    let mediaRetries = 0;
-
-    setError(null);
-    setLevels([]);
-    setQuality("auto");
-    setCurrentTime(context.startTime);
-    setDuration(0);
-    qualityRef.current = "auto";
-    hlsRef.current?.destroy();
-    hlsRef.current = null;
-    dashRef.current?.reset();
-    dashRef.current = null;
-    video.removeAttribute("src");
-    video.load();
-
-    const startPlayback = () => {
-      if (disposed) return;
-      try {
-        if (context.startTime > 0) video.currentTime = context.startTime;
-      } catch {
-        // Some WebViews reject currentTime before metadata is ready.
-      }
-      void video.play().catch(() => undefined);
-    };
-
-    const handleNativeError = () => {
-      if (!disposed) setError("The browser player could not decode this stream. Try mpv fallback.");
-    };
-
-    video.addEventListener("error", handleNativeError);
-
-    if (streamIsDash) {
-      void import("dashjs").then((dashjs) => {
-        if (disposed) return;
-        const player = dashjs.MediaPlayer().create();
-        dashRef.current = player;
-        player.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, () => {
-          if (disposed) return;
-          const representations = player.getRepresentationsByType("video");
-          setLevels(representations.map((representation, index) => ({
-            index,
-            id: representation.id,
-            label: formatDashRepresentation(representation, index),
-          })));
-          applyDashQuality(player, representations, qualityRef.current);
-          startPlayback();
-        });
-        player.on(dashjs.MediaPlayer.events.ERROR, (event) => {
-          if (disposed) return;
-          const message = "error" in event && event.error
-            ? ` (${String(event.error)})`
-            : "";
-          setError(`The browser player failed to load this DASH stream${message}. Try the fallback player.`);
-        });
-        player.initialize(video, context.playback.playbackUrl, false, context.startTime || undefined);
-      }).catch((loadError) => {
-        if (!disposed) setError(`The DASH player could not start (${String(loadError)}).`);
-      });
-    } else if (streamIsHls) {
-      if (video.canPlayType("application/vnd.apple.mpegurl")) {
-        video.src = context.playback.playbackUrl;
-        video.addEventListener("loadedmetadata", startPlayback, { once: true });
-        video.load();
-      } else {
-        void import("hls.js").then(({ default: HlsRuntime }) => {
-          if (disposed) return;
-          if (!HlsRuntime.isSupported()) {
-            setError("This system WebView cannot play HLS streams. Use mpv fallback.");
-            return;
-          }
-
-          const hls = new HlsRuntime({ capLevelToPlayerSize: true, enableWorker: true });
-          hlsRef.current = hls;
-          hls.attachMedia(video);
-          hls.loadSource(context.playback.playbackUrl);
-          hls.on(HlsRuntime.Events.MANIFEST_PARSED, () => {
-            if (disposed) return;
-            setLevels(hls.levels.map((level, index) => ({ index, label: formatLevel(level, index) })));
-            applyHlsQuality(hls, qualityRef.current);
-            startPlayback();
-          });
-          hls.on(HlsRuntime.Events.ERROR, (_event, data) => {
-            if (!data.fatal || disposed) return;
-            if (data.type === HlsRuntime.ErrorTypes.MEDIA_ERROR && mediaRetries < 1) {
-              mediaRetries += 1;
-              hls.recoverMediaError();
-            } else if (data.type === HlsRuntime.ErrorTypes.NETWORK_ERROR && networkRetries < 1) {
-              networkRetries += 1;
-              hls.startLoad();
-            } else {
-              const detail = data.details ? ` (${data.details})` : "";
-              setError(`The browser player failed to load this HLS stream${detail}. Try mpv fallback.`);
-              hls.destroy();
-            }
-          });
-        }).catch((loadError) => {
-          if (!disposed) setError(`The HLS player could not start (${String(loadError)}).`);
-        });
-      }
-    } else {
-      video.src = context.playback.playbackUrl;
-      video.addEventListener("loadedmetadata", startPlayback, { once: true });
-      video.load();
-    }
-
-    return () => {
-      disposed = true;
-      video.removeEventListener("error", handleNativeError);
-      video.removeEventListener("loadedmetadata", startPlayback);
-      hlsRef.current?.destroy();
-      hlsRef.current = null;
-      dashRef.current?.reset();
-      dashRef.current = null;
-      video.removeAttribute("src");
-      video.load();
-    };
-  }, [context.playback.playbackUrl, context.playback.originalUrl, context.playback.streamKind, context.startTime, streamIsDash, streamIsHls]);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    const syncState = () => {
-      setCurrentTime(video.currentTime || 0);
-      setDuration(Number.isFinite(video.duration) ? video.duration : 0);
-      setVolume(video.volume);
-      setMuted(video.muted);
-      setIsPlaying(!video.paused);
-    };
-
-    video.addEventListener("timeupdate", syncState);
-    video.addEventListener("loadedmetadata", syncState);
-    video.addEventListener("play", syncState);
-    video.addEventListener("pause", syncState);
-    video.addEventListener("volumechange", syncState);
-    return () => {
-      video.removeEventListener("timeupdate", syncState);
-      video.removeEventListener("loadedmetadata", syncState);
-      video.removeEventListener("play", syncState);
-      video.removeEventListener("pause", syncState);
-      video.removeEventListener("volumechange", syncState);
-    };
-  }, []);
-
-  useEffect(() => {
-    const saveInterval = window.setInterval(() => {
-      void saveProgress();
-    }, 15000);
-
-    return () => window.clearInterval(saveInterval);
-  }, [context.anime.id, context.episode.id]);
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.tagName === "INPUT" || target?.tagName === "SELECT") return;
-
-      if (event.key === " ") {
-        event.preventDefault();
-        togglePlay();
-      } else if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        seekBy(-10);
-      } else if (event.key === "ArrowRight") {
-        event.preventDefault();
-        seekBy(10);
-      } else if (event.key === "ArrowUp") {
-        event.preventDefault();
-        setVideoVolume(Math.min(1, volume + 0.1));
-      } else if (event.key === "ArrowDown") {
-        event.preventDefault();
-        setVideoVolume(Math.max(0, volume - 0.1));
-      } else if (event.key.toLowerCase() === "m") {
-        event.preventDefault();
-        toggleMute();
-      } else if (event.key.toLowerCase() === "f") {
-        event.preventDefault();
-        void toggleFullscreen();
-      } else if (event.key === "Escape") {
-        event.preventDefault();
-        void closePlayer();
-      }
-      revealControls();
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [volume, muted, isPlaying]);
-
-  useEffect(() => {
-    revealControls();
-  }, [isPlaying]);
-
-  useEffect(() => () => {
-    if (skipFeedbackTimerRef.current) window.clearTimeout(skipFeedbackTimerRef.current);
-  }, []);
-
-  function revealControls() {
-    setShowControls(true);
-    if (controlsTimerRef.current) window.clearTimeout(controlsTimerRef.current);
-    if (videoRef.current && !videoRef.current.paused) {
-      controlsTimerRef.current = window.setTimeout(() => setShowControls(false), 2600);
-    }
-  }
-
-  function changeQuality(nextQuality: string) {
-    qualityRef.current = nextQuality;
-    setQuality(nextQuality);
-    applyHlsQuality(hlsRef.current, nextQuality);
-    if (dashRef.current) {
-      applyDashQuality(
-        dashRef.current,
-        dashRef.current.getRepresentationsByType("video"),
-        nextQuality,
-      );
-    }
-  }
-
-  async function saveProgress(force = false) {
-    const video = videoRef.current;
-    if (!video) return;
-    const now = Date.now();
-    if (!force && now - savingAtRef.current < 5000) return;
-    savingAtRef.current = now;
-    await api.saveProgress({
-      animeId: animeKey(context.anime.provider, context.anime.id),
-      catalogId: context.anime.catalogId ?? null,
-      provider: context.anime.provider,
-      title: context.anime.title,
-      coverUrl: context.anime.coverUrl,
-      episodeNumber: context.episode.number,
-      episodeTitle: context.episode.title,
-      positionSeconds: Math.floor(video.currentTime || 0),
-      totalSeconds: Math.floor(Number.isFinite(video.duration) ? video.duration : 0),
-      });
-  }
-
-  async function openMpv() {
-    const current = Math.floor(videoRef.current?.currentTime || context.startTime || 0);
-    await api.openInMpv(context.anime.provider, context.episode.id, current);
-  }
-
-  function togglePlay() {
-    const video = videoRef.current;
-    if (!video) return;
-    if (video.paused) {
-      void video.play().catch(() => undefined);
-    } else {
-      video.pause();
-      void saveProgress(true);
-    }
-  }
-
-  function seekBy(seconds: number) {
-    const video = videoRef.current;
-    if (!video) return;
-    const max = Number.isFinite(video.duration) ? video.duration : video.currentTime + seconds;
-    video.currentTime = Math.max(0, Math.min(max, video.currentTime + seconds));
-    setCurrentTime(video.currentTime);
-    setSkipFeedback({ amount: seconds, id: Date.now() });
-    if (skipFeedbackTimerRef.current) window.clearTimeout(skipFeedbackTimerRef.current);
-    skipFeedbackTimerRef.current = window.setTimeout(() => setSkipFeedback(null), 850);
-    void saveProgress(true);
-  }
-
-  function setVideoVolume(nextVolume: number) {
-    const video = videoRef.current;
-    if (!video) return;
-    video.volume = nextVolume;
-    if (nextVolume > 0) video.muted = false;
-  }
-
-  function toggleMute() {
-    const video = videoRef.current;
-    if (!video) return;
-    video.muted = !video.muted;
-  }
-
-  function changeSubtitle(value: string) {
-    setSubtitle(value);
-    const tracks = videoRef.current?.textTracks;
-    if (!tracks) return;
-    for (let index = 0; index < tracks.length; index += 1) {
-      tracks[index].mode = value === String(index) ? "showing" : "disabled";
-    }
-  }
-
-  async function toggleFullscreen() {
-    const root = videoRef.current?.parentElement;
-    if (!root) return;
-    if (document.fullscreenElement) {
-      await document.exitFullscreen().catch(() => undefined);
-    } else {
-      await root.requestFullscreen().catch(() => undefined);
-    }
-  }
-
-  async function togglePictureInPicture() {
-    const video = videoRef.current;
-    if (!video) return;
-    const pipDocument = document as Document & {
-      pictureInPictureElement?: Element | null;
-      exitPictureInPicture?: () => Promise<void>;
-    };
-    const pipVideo = video as HTMLVideoElement & {
-      requestPictureInPicture?: () => Promise<unknown>;
-      webkitSetPresentationMode?: (mode: "inline" | "picture-in-picture") => void;
-      webkitPresentationMode?: string;
-    };
-
-    if (pipDocument.pictureInPictureElement && pipDocument.exitPictureInPicture) {
-      await pipDocument.exitPictureInPicture().catch(() => undefined);
-    } else if (pipVideo.requestPictureInPicture) {
-      await pipVideo.requestPictureInPicture().catch(() => undefined);
-    } else if (pipVideo.webkitSetPresentationMode) {
-      pipVideo.webkitSetPresentationMode(
-        pipVideo.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture",
-      );
-    }
-  }
-
-  async function closePlayer() {
-    await saveProgress(true);
-    onClose();
-  }
-
-  const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
-
-  return (
-    <motion.div
-      className={showControls ? "player-overlay controls-visible" : "player-overlay"}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      onMouseMove={revealControls}
-      onClick={revealControls}
-    >
-      <video
-        ref={videoRef}
-        autoPlay
-        onTimeUpdate={() => void saveProgress()}
-        onPause={() => void saveProgress(true)}
-        onEnded={() => void saveProgress(true)}
-        onDoubleClick={() => void toggleFullscreen()}
-      >
-        {subtitleTracks.map((item, index) => (
-          <track
-            key={item.url}
-            kind="subtitles"
-            src={item.url}
-            srcLang={languageCode(item.language)}
-            label={item.language}
-            default={index === 0}
-          />
-        ))}
-      </video>
-
-      <div className="player-top">
-        <div className="player-leading-controls">
-          <button onClick={() => void closePlayer()} aria-label="Back to episodes" title="Back to episodes">
-            <ArrowLeft size={20} />
-          </button>
-          <button onClick={() => void togglePictureInPicture()} aria-label="Picture in Picture" title="Picture in Picture">
-            <PictureInPicture2 size={20} />
-          </button>
-        </div>
-      </div>
-
-      <div className="player-volume-dock">
-        <button onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"}>
-          {muted || volume === 0 ? <VolumeX size={20} /> : <Volume2 size={20} />}
-        </button>
-        <input
-          className="volume-slider"
-          type="range"
-          min={0}
-          max={1}
-          step={0.05}
-          value={muted ? 0 : volume}
-          onChange={(event) => setVideoVolume(Number(event.target.value))}
-          aria-label="Volume"
-        />
-      </div>
-
-      <div className="player-center">
-        <button onClick={() => seekBy(-10)} aria-label="Back 10 seconds">
-          <SkipBack size={30} />
-        </button>
-        <button className="play-ring" onClick={togglePlay} aria-label={isPlaying ? "Pause" : "Play"}>
-          {isPlaying ? <Pause size={34} /> : <Play size={34} />}
-        </button>
-        <button onClick={() => seekBy(10)} aria-label="Forward 10 seconds">
-          <SkipForward size={30} />
-        </button>
-        <AnimatePresence mode="wait">
-          {skipFeedback ? (
-            <motion.div
-              key={skipFeedback.id}
-              className="player-skip-feedback"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.14 }}
-              role="status"
-              aria-live="polite"
-            >
-              {skipFeedback.amount > 0 ? "+" : "−"}{Math.abs(skipFeedback.amount)} seconds
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
-      </div>
-
-      <div className="player-bottom">
-        {error && (
-          <div className="player-error-fallback">
-            <span>{error}</span>
-            {context.playback.canFallbackToMpv && <button onClick={() => void openMpv()}>Open fallback player</button>}
-          </div>
-        )}
-        <div className="player-control-row">
-          <div className="player-now-playing">
-            <span>{context.anime.provider}</span>
-            <strong>{context.anime.title}</strong>
-            <small>{episodeLabel(context.episode.number, context.episode.title)}</small>
-          </div>
-          <div className="player-utility-pill">
-            <button onClick={() => void toggleFullscreen()} aria-label="Toggle fullscreen" title="Toggle fullscreen">
-              <Maximize2 size={18} />
-            </button>
-            <label title="Video quality">
-              <span>Quality</span>
-            <select value={quality} onChange={(event) => changeQuality(event.target.value)} disabled={(!streamIsHls && !streamIsDash) || !levels.length}>
-              <option value="auto">Auto</option>
-              {levels.map((level) => <option value={String(level.index)} key={level.index}>{level.label}</option>)}
-            </select>
-            </label>
-            {subtitleTracks.length > 0 && (
-              <label title="Subtitles">
-                <span>Subtitles</span>
-                <select value={subtitle} onChange={(event) => changeSubtitle(event.target.value)}>
-                  <option value="off">Off</option>
-                  {subtitleTracks.map((track, index) => <option value={String(index)} key={track.url}>{track.language}</option>)}
-                </select>
-              </label>
-            )}
-          </div>
-        </div>
-        <div className="player-timeline">
-          <span>{formatTime(currentTime)}</span>
-          <input
-            className="player-progress"
-            type="range"
-            min={0}
-            max={duration || 0}
-            step={1}
-            value={Math.min(currentTime, duration || currentTime)}
-            style={{ "--progress": `${progress}%` } as React.CSSProperties}
-            onChange={(event) => {
-              const video = videoRef.current;
-              if (!video) return;
-              video.currentTime = Number(event.target.value);
-              setCurrentTime(video.currentTime);
-            }}
-            onMouseUp={() => void saveProgress(true)}
-          />
-          <span>-{formatTime(Math.max(0, duration - currentTime))}</span>
-        </div>
-      </div>
-    </motion.div>
-  );
-}
-
-function EmptyPanel({ title, compact = false }: { title: string; compact?: boolean }) {
-  return (
-    <div className={compact ? "empty-panel compact" : "empty-panel"}>
-      <h2>{title}</h2>
-    </div>
-  );
-}
-
-function useLogoFallback(event: SyntheticEvent<HTMLImageElement>) {
-  const image = event.currentTarget;
-  if (image.dataset.fallbackApplied === "true") return;
-  image.dataset.fallbackApplied = "true";
-  image.src = LOGO_SRC;
-  image.classList.add("media-fallback");
-}
-
-function IconButton({
-  label,
-  className,
-  onClick,
-  children,
-}: {
-  label: string;
-  className?: string;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button className={className ? `icon-button ${className}` : "icon-button"} onClick={onClick} aria-label={label} title={label}>
-      {children}
-    </button>
+    </section>
   );
 }
 
@@ -3679,45 +2890,13 @@ function catalogToAnime(catalog: CatalogAnime, providerAnime: Anime): Anime {
   };
 }
 
-function catalogOnlyAnime(catalog: CatalogAnime): Anime {
-  return {
-    id: String(catalog.catalogId),
-    catalogId: catalog.catalogId,
-    provider: "Catalog",
-    title: catalog.title,
-    coverUrl: catalog.coverUrl,
-    bannerUrl: catalog.bannerUrl,
-    language: "Catalog",
-    totalEpisodes: catalog.totalEpisodes,
-    synopsis: catalog.description,
-    isFavorite: false,
-  };
-}
-
 function firstSearchableSource(sources: Source[], group: "english" | "vietnamese") {
-  return (
-    sources.find((source) => source.languageGroup === group && source.status !== "unavailable" && source.capabilities.search) ??
-    sources.find((source) => source.languageGroup === group) ??
-    null
-  );
+  const ordered = sourcesForGroup(sources, group);
+  return ordered.find((source) => source.status !== "unavailable" && source.capabilities.search) ?? ordered[0] ?? null;
 }
 
 function episodeDownloadKey(anime: Anime, episode: Episode) {
   return `${animeKey(anime.provider, anime.id)}:${episode.id}`;
-}
-
-function plainDescription(value?: string | null): string {
-  if (!value) return "";
-  const withBreaks = value.replace(/<br\s*\/?>/gi, "\n");
-  if (typeof DOMParser === "undefined") {
-    return withBreaks.replace(/<[^>]+>/g, "").replace(/&lt;br\s*\/??&gt;/gi, "\n").trim();
-  }
-  const document = new DOMParser().parseFromString(withBreaks, "text/html");
-  return (document.body.textContent || "")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
 }
 
 function detailPatch(details: AnimeDetails): Partial<Anime> {
@@ -3809,7 +2988,7 @@ function loadSavedFont(): AppFont {
   } catch {
     // localStorage can be unavailable in restricted WebView contexts.
   }
-  return "manrope";
+  return "system";
 }
 
 function saveFont(font: AppFont) {
@@ -3818,64 +2997,6 @@ function saveFont(font: AppFont) {
   } catch {
     // localStorage can be unavailable in restricted WebView contexts.
   }
-}
-
-function applyHlsQuality(hls: Hls | null, quality: string) {
-  if (!hls) return;
-  if (quality === "auto") {
-    hls.currentLevel = -1;
-    return;
-  }
-  const level = Number(quality);
-  if (Number.isInteger(level)) hls.currentLevel = level;
-}
-
-function formatDashRepresentation(representation: Representation, index: number) {
-  if (representation.height) return `${representation.height}p`;
-  if (representation.bitrateInKbit) return `${Math.round(representation.bitrateInKbit)} kbps`;
-  return `Quality ${index + 1}`;
-}
-
-function applyDashQuality(
-  player: MediaPlayerClass | null,
-  representations: Representation[],
-  quality: string,
-) {
-  if (!player) return;
-  if (quality === "auto") {
-    player.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: true } } } });
-    return;
-  }
-  const representation = representations[Number(quality)];
-  if (!representation) return;
-  player.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: false } } } });
-  player.setRepresentationForTypeById("video", representation.id, true);
-}
-
-function formatLevel(level: { height?: number; bitrate?: number; name?: string }, index: number) {
-  if (level.height) return `${level.height}p`;
-  if (level.name) return level.name;
-  if (level.bitrate) return `${Math.round(level.bitrate / 1000)} kbps`;
-  return `Level ${index + 1}`;
-}
-
-function languageCode(language: string) {
-  const normalized = language.toLowerCase();
-  if (normalized.startsWith("vi")) return "vi";
-  if (normalized.startsWith("en")) return "en";
-  return normalized.slice(0, 2) || "und";
-}
-
-function formatTime(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "0:00";
-  const whole = Math.floor(seconds);
-  const hours = Math.floor(whole / 3600);
-  const minutes = Math.floor((whole % 3600) / 60);
-  const secs = whole % 60;
-  if (hours > 0) {
-    return `${hours}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-  }
-  return `${minutes}:${String(secs).padStart(2, "0")}`;
 }
 
 function formatBytes(bytes: number) {
