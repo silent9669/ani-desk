@@ -179,7 +179,7 @@
 .home-feature-dots button { width: 17px; height: 34px; }
 .home-feature-dots button::before { content: ""; width: 7px; height: 7px; border-radius: 99px; background: #ffffff70; transition: scale .2s; }
 .home-feature-dots button:is(.active,:hover)::before { background: #fff; scale: 1.25; }
-.hosted-controls { position: absolute; right: var(--edge); top: calc(var(--chrome) + 12px); }
+.hosted-controls { position: absolute; right: var(--edge); top: 17px; }
 .hosted-controls button { padding: 9px 14px; gap: 6px; font-size: .85rem; }
 
 .dashboard-shelves { display: block; margin: 0; padding: 0; }

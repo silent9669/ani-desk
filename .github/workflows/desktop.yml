@@ -81,9 +81,14 @@ jobs:
         shell: pwsh
         run: |
           $app = Start-Process target/release/ani-desk.exe -PassThru
-          Start-Sleep 20
+          Start-Sleep 15
           if ($app.HasExited) { throw "ani-desk exited with $($app.ExitCode)" }
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          # Skip the first-run setup so the picture shows the app itself.
+          (New-Object -ComObject WScript.Shell).AppActivate($app.Id) | Out-Null
+          Start-Sleep 1
+          [System.Windows.Forms.SendKeys]::SendWait("{TAB}{ENTER}")
+          Start-Sleep 10
           $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $image = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
           [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
@@ -109,7 +114,7 @@ jobs:
       - name: Install WebKitGTK and a virtual display
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb adwaita-icon-theme imagemagick
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb adwaita-icon-theme imagemagick xdotool
       - uses: ./.github/actions/setup
         with:
           rust: linux
@@ -121,8 +126,12 @@ jobs:
         run: |
           xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session bash -ec '
             target/release/ani-desk & pid=$!
-            sleep 20
+            sleep 15
             kill -0 $pid
+            # Skip the first-run setup so the picture shows the app itself.
+            xdotool search --onlyvisible --name ani-desk windowfocus || true
+            xdotool key Tab Return
+            sleep 10
             import -window root window.png
             kill $pid'
       - uses: actions/upload-artifact@v6

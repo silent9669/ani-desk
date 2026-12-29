@@ -131,7 +131,8 @@ export function VideoPlayer({ context, onClose, onSwitch, onNext, pending, langu
         if (!disposed) setError(`The DASH player could not start (${String(loadError)}).`);
       });
     } else if (streamIsHls) {
-      if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      // Chromium plays HLS itself but hides embedded subtitles and quality levels.
+      if (video.canPlayType("application/vnd.apple.mpegurl") && !("chrome" in window)) {
         video.src = context.playback.playbackUrl;
         video.addEventListener("loadedmetadata", startPlayback, { once: true });
         video.load();
@@ -376,12 +377,11 @@ export function VideoPlayer({ context, onClose, onSwitch, onNext, pending, langu
   }
 
   async function toggleFullscreen() {
-    const root = videoRef.current?.parentElement;
-    if (!root) return;
     if (document.fullscreenElement) {
       await document.exitFullscreen().catch(() => undefined);
     } else {
-      await root.requestFullscreen().catch(() => undefined);
+      // The page outlives the player, so full screen survives a new episode.
+      await document.documentElement.requestFullscreen().catch(() => undefined);
     }
   }
 
@@ -417,6 +417,7 @@ export function VideoPlayer({ context, onClose, onSwitch, onNext, pending, langu
   }
 
   async function closePlayer() {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     void saveProgress(true);
     onClose();
   }
