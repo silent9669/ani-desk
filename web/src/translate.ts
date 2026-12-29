@@ -116,13 +116,18 @@ export async function translateLines(
       throw new Error("Translation server returned " + response.status);
     return (await response.json()).translatedText;
   };
-  const web = [google, googleLines, myMemory];
+  // Text from saved files stays on this computer, whatever the engine.
+  const web = offline ? [] : [google, googleLines, myMemory];
   const services = {
     auto: [apple, ...web],
     apple: [apple],
     online: web,
     server: [libre],
   }[engine];
+  if (!services.length)
+    throw new Error(
+      "Saved files are translated on this computer only. Choose Apple or a local LibreTranslate server.",
+    );
   const output: string[] = [];
   for (let i = 0; i < job.lines.length; i += 32)
     output.push(

@@ -191,7 +191,8 @@ export async function importArchive(file: File) {
 
 export async function translatePage(page: string, to: string) {
   // Imported pages are blobs. Send their bytes, but let Rust fetch remote pages.
-  if (page.startsWith("blob:")) {
+  const imported = page.startsWith("blob:");
+  if (imported) {
     const blob = await (await fetch(page)).blob();
     page = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -210,6 +211,7 @@ export async function translatePage(page: string, to: string) {
     engine,
     { from: source, to, lines: bubbles.map((b) => b.text) },
     readSetting("captionEndpoint", ""),
+    imported,
   );
   return bubbles.map((bubble, i) => ({ ...bubble, text: lines[i] }));
 }

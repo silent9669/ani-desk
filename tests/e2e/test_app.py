@@ -1604,6 +1604,8 @@ def test_manga_page_translation_places_bubbles(mocked_page):
     page.get_by_role("button", name="Read now").click()
     expect(page.locator(".reader-page img")).to_be_visible()
     assert page.evaluate("window.pageRequests.length") == 0
+    for name in ["LTR", "RTL", "Fit width", "Fit page"]:
+        page.get_by_role("button", name=name, exact=True).click()
     page.get_by_label("Translate pages").select_option("vi")
     bubble = page.locator(".reader-page foreignObject")
     expect(bubble).to_have_text("Xin chào")
@@ -1613,3 +1615,19 @@ def test_manga_page_translation_places_bubbles(mocked_page):
     page.wait_for_function("window.pageRequests.length === 2")
     page.get_by_label("Translate pages").select_option("")
     expect(bubble).to_have_count(0)
+    # An imported book must not reach an online service, even if one is selected.
+    online = []
+    page.on("request", lambda request: online.append(request.url)
+            if "google" in request.url or "mymemory" in request.url else None)
+    for engine in ["online", "auto"]:
+        page.evaluate("""engine => {
+            localStorage.setItem('shelf:captionEngine', JSON.stringify(engine));
+            const invoke = window.__TAURI_INTERNALS__.invoke;
+            window.__TAURI_INTERNALS__.invoke = (cmd, args) => cmd === 'translate_captions'
+                ? Promise.reject('No language pack') : invoke(cmd, args);
+        }""", engine)
+        page.get_by_label("Translate pages").select_option("vi")
+        expect(page.locator(".reader [role=alert]")).to_contain_text(
+            "this computer only" if engine == "online" else "No language pack")
+        page.get_by_label("Translate pages").select_option("")
+    assert online == []

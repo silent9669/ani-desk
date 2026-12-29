@@ -7,6 +7,13 @@ from urllib.parse import urlparse
 import pytest
 from playwright.sync_api import sync_playwright
 
+# Each system has its own look, so test one of them wherever the suite runs.
+@pytest.fixture(scope="session")
+def browser_context_args(browser_context_args):
+    return {**browser_context_args, "user_agent":
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"}
+
+
 @pytest.fixture(scope="session")
 def vite_server():
     # Start the Vite server

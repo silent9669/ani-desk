@@ -6,7 +6,7 @@ This local macOS build uses [ani-desk 7c1afef](https://github.com/silent9669/ani
 
 1. Select **Search**, then **English** or **Vietnamese**. **All sources** searches the selected language in parallel. Choose a provider to see only its results. The AniList section can also match a show by catalog ID, alternate names and exact normalized titles.
 2. Select **Open** and an episode. If a source fails during resolution, the app looks for the same numbered episode through another source. A manually selected source goes first. The app skips ambiguous episode numbers.
-3. After a playback error, choose **Retry** for the current session or **Switch source** to look for another stream at the same playback position. The desktop **mpv** button opens the active local session in a separate window. Leave ani-desk running while mpv is using the session. Progress after the handoff is not synchronized back from mpv.
+3. After a playback error, choose **Retry** for the current session or **Switch source** to look for another stream at the same playback position. The desktop **mpv** button opens the active local session in a separate window. Press **Next episode** or N to continue the series. Leave ani-desk running while mpv is using the session. Progress after the handoff is not synchronized back from mpv.
 4. The desktop bundle uses an existing mpv executable. It checks PATH and common Homebrew and macOS app locations. Set ANI_DESK_PLAYER to override detection. The browser edition uses its own built-in player and the HLS and DASH libraries.
 
 ## Providers
@@ -33,19 +33,28 @@ Use **Sources → Engsub / Vietsub** to narrow the provider list. **CC tracks** 
 
 Choose **CC → Auto-translate → Tiếng Việt** or **English** once. This preference persists across episodes, including downloads. The player prefers matching dialogue, then translates another recognized language. A later matching track replaces translation. Selecting a track or stopping translation manually overrides automation for the current video.
 
-Auto-translate uses the engine selected below it. On a Mac that is Apple Translation, on device, unless you choose LibreTranslate. On Windows, Linux and the web it is LibreTranslate, which starts at `http://127.0.0.1:5000`. Caption text goes to another server only after you enter its address.
+Auto-translate uses the engine selected below it.
+
+| Engine | Where text goes |
+| --- | --- |
+| Apple, then Google (Mac default) | Stays on the Mac when Apple Translation has both languages. Otherwise it goes to the online services below. |
+| Apple · On device | Stays on the Mac. |
+| Google, then MyMemory (default elsewhere) | Google's public web endpoints, then MyMemory if Google refuses. No account or key. |
+| LibreTranslate | The server you enter. |
+
+The Google endpoints are undocumented, so Google can limit or change them. Text from downloaded videos and imported books stays on this computer: only Apple Translation or a LibreTranslate server on localhost can translate it.
 
 **Size**, **Position** and **Background** apply to every source and are remembered. Move captions to the top when a source has subtitles burned into the bottom of the picture. Signs that a subtitle file places at the top stay there. Picture in Picture uses the system caption style.
 
 In the built-in player select **CC**, choose a timed text track or import SRT/WebVTT, set the source and target languages and click **Translate captions**. Translation follows playback and seeks. Disable **Keep original text** for translated lines only. Stop translation to restore the original cues. This works on text captions, including saved sidecars. Audio, burned-in subtitles and external mpv windows are outside this feature.
 
-Apple Translation uses installed language packs on macOS 26 or newer. Download the languages in System Settings → General → Language & Region before going offline. Alternatively, choose LibreTranslate and enter a compatible endpoint accepting an array of strings in `q`. Starting translation sends caption text to the chosen server. Offline playback allows only a local translation endpoint or the on-device engine.
+Apple Translation uses installed language packs on macOS 26 or newer. Download the languages in System Settings → General → Language & Region before going offline. A LibreTranslate endpoint must accept an array of strings in `q`.
 
 ## Manga and custom sources
 
 In **Manga** select MangaDex and a language, then search or browse. Only chapters readable through the API are listed. Save a book to keep a shortcut. Remote pages still need internet access. For offline reading import a CBZ or ZIP containing page images. The app stores imported books in IndexedDB and remembers the last page of each chapter. Clearing app or browser site data deletes these copies. Arrow keys follow the selected reading direction. Click either side to turn a page. Click the center or press H to hide and restore the reader controls.
 
-On macOS 26 or later, use the translate menu in the reader to replace a page's text with Vietnamese or English. Vision reads Japanese, Korean, Chinese, English and Vietnamese on the Mac, then Apple Translation translates each speech bubble. Both languages must be downloaded in System Settings. Stylized lettering and sound effects can be missed.
+On macOS 26 or later, use the translate menu in the reader to replace a page's text with Vietnamese or English. Vision reads Japanese, Korean, Chinese, English and Vietnamese on the Mac, then the caption engine translates each speech bubble. Stylized lettering and sound effects can be missed.
 
  Escape closes the reader. **Continue reading** reopens the last chapter and page for MangaDex, a saved custom book or an imported CBZ. The reader remembers the fit and direction settings.
 

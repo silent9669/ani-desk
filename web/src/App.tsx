@@ -937,7 +937,7 @@ function App() {
 
   return (
     <div className={`app-shell route-${route} ${session.hosted ? "edition-web" : "edition-desktop"}`}>
-      {!session.hosted && <div className="window-drag" data-tauri-drag-region="" />}
+      {!session.hosted && !player && !reading && <div className="window-drag" data-tauri-drag-region="" />}
       {!player && !reading && <button className="app-navigation-brand" onClick={() => navigate("home")} aria-label="ani-desk home">
         <img src={LOGO_SRC} alt="" />ani-desk
       </button>}

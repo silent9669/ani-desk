@@ -51,8 +51,6 @@ pub struct Bubble {
 pub struct PageText {
     bubbles: Vec<Bubble>,
     source: String,
-    #[serde(skip_serializing)]
-    error: Option<String>,
 }
 
 /// Find the text on one manga page on this device. `page` is an HTTPS address
@@ -71,12 +69,15 @@ pub async fn read_page(page: String) -> Result<PageText, String> {
         } else {
             page
         };
-        let text: PageText =
-            apple::call(apple::ani_read_page, serde_json::json!({ "image": image })).await?;
-        match text.error {
-            Some(error) => Err(error),
-            None => Ok(text),
+        #[derive(serde::Deserialize)]
+        struct Reply {
+            #[serde(flatten)]
+            text: PageText,
+            error: Option<String>,
         }
+        let reply: Reply =
+            apple::call(apple::ani_read_page, serde_json::json!({ "image": image })).await?;
+        reply.error.map_or(Ok(reply.text), Err)
     }
     #[cfg(not(apple_translation))]
     {

@@ -31,7 +31,8 @@ panels. Content rails and poster art remain visually solid and legible.
 
 Navigation is a bottom dock on every platform: Liquid Glass on macOS, a Fluent bar
 on Windows, an Adwaita bar on Linux. Phones show labels under the icons and respect
-the safe area. The app icon sits at the left of the desktop dock. App screens do not add marketing footers.
+the safe area. The app icon and name stay at the top left, except during playback
+and reading. App screens do not add marketing footers.
 
 ## Theme — Obsidian Cinema
 

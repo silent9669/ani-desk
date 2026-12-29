@@ -9,13 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Internet Archive and NASA as film sources.
 - Caption size, position and background, shared by every source.
-- Auto-translate on Windows, Linux and the web through a LibreTranslate server.
+- Auto-translate on every platform, with Google and MyMemory as fallbacks and a longer look-ahead.
+- Next episode button in the player, also on N.
 - On-device page translation in the manga reader on macOS 26 or later.
 - Windows look with Mica, Segoe UI and Fluent icons, and Linux look with the system font and icon theme.
 - Windows and Linux builds in CI.
 
 ### Changed
-- Moved navigation to a bottom dock with the app icon.
+- Moved navigation to a bottom dock and kept the ani-desk name and icon at the top of every page.
 - Shortened Settings, Sources, Downloads and Search to their controls.
 
 ### Fixed

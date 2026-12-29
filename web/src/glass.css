@@ -32,7 +32,7 @@
   --radius-card: 15px;
   --radius-input: 13px;
   --edge: clamp(24px, 4vw, 84px);
-  --chrome: 60px;
+  --chrome: 74px;
   --dock: calc(90px + env(safe-area-inset-bottom));
   --glass-blur: blur(24px) saturate(165%);
   --lens: linear-gradient(150deg, #ffffff20, #ffffff04 60%, #ffffff14), #292a3280;
@@ -44,7 +44,7 @@
 .app-shell { background: var(--color-paper); }
 .app-shell > main { padding: var(--chrome) 0 var(--dock); }
 .route-home > main { padding-top: 0; }
-.platform-macos:has(.edition-desktop) { --chrome: 60px; }
+.platform-macos:has(.edition-desktop) { --chrome: 74px; }
 .window-drag { position: fixed; inset: 0 0 auto; height: var(--chrome); z-index: 2; }
 .home-dashboard::before, .search-welcome::before, .search-stage-watermark, .search-stage::before { display: none; }
 .app-navigation, .app-navigation-items,
@@ -87,22 +87,22 @@
 .app-navigation-brand {
   position: fixed;
   z-index: var(--z-sticky-nav);
-  top: calc(env(safe-area-inset-top) + 9px);
+  top: calc(env(safe-area-inset-top) + 13px);
   left: var(--edge);
   display: flex;
   align-items: center;
-  gap: 9px;
-  height: 34px;
+  gap: 12px;
+  height: 44px;
   padding: 0;
   border: 0;
   color: #fff;
   background: none;
-  font: 700 17px var(--font-body);
+  font: 740 25px var(--font-display);
   letter-spacing: -.03em;
   cursor: pointer;
 }
-.platform-macos .edition-desktop > .app-navigation-brand { top: 5px; left: 88px; }
-.app-navigation-brand img { width: 30px; height: 30px; border-radius: 8px; object-fit: cover; box-shadow: 0 0 0 1px #ffffff2e; }
+.platform-macos .edition-desktop > .app-navigation-brand { top: 13px; left: 92px; }
+.app-navigation-brand img { width: 42px; height: 42px; border-radius: 11px; object-fit: cover; box-shadow: 0 0 0 1px #ffffff2e; }
 .app-shell:not(.route-home)::before { content: ""; position: fixed; z-index: 1; inset: 0 0 auto; height: var(--chrome); background: linear-gradient(var(--color-paper) 75%, transparent); pointer-events: none; }
 .boot-brand img { width: 56px; height: 56px; border-radius: 14px; }
 .app-navigation-items, .home-command-center .glass-action, .home-feature-controls > button,
@@ -127,7 +127,7 @@
   isolation: isolate;
   align-items: end;
   overflow: hidden;
-  min-height: clamp(460px, 56dvh, 720px);
+  min-height: clamp(400px, 48dvh, 720px);
   padding: calc(var(--chrome) + 16px) var(--edge) 36px;
   background: linear-gradient(120deg, #26334b, #38475c);
 }
@@ -260,7 +260,7 @@
   .home-feature-copy { width: 61vw; }
 }
 @media (max-width: 760px) {
-  :root { --chrome: calc(56px + env(safe-area-inset-top)); --dock: calc(76px + env(safe-area-inset-bottom)); --edge: 18px; }
+  :root { --chrome: calc(64px + env(safe-area-inset-top)); --dock: calc(76px + env(safe-area-inset-bottom)); --edge: 18px; }
   .app-navigation .app-navigation-items { width: calc(100% - 20px); justify-content: space-between; border-radius: 24px; }
   .app-navigation .app-navigation-items > button { flex: 1 1 0; min-width: 0; height: 48px; flex-direction: column; gap: 3px; padding: 0; border-radius: 19px; }
   .app-navigation .app-navigation-items > button span { display: block; font-size: 10px; }
@@ -538,3 +538,4 @@
 select option { color: #fff; background: #26272c; }
 .player-utility-pill button.player-next { width: auto; padding-inline: 13px; display: flex; align-items: center; gap: 7px; white-space: nowrap; }
 @media (max-width: 760px) { .player-utility-pill button.player-next { padding-inline: 11px; font-size: 0; gap: 0; } }
+@media (max-width: 760px) { .app-navigation-brand { font-size: 22px; } .app-navigation-brand img { width: 38px; height: 38px; } }
