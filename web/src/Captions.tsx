@@ -29,8 +29,8 @@ const languages: Record<string, string> = {
   id: "Indonesia",
   th: "ไทย",
 };
-type Look = { size: number; place: "bottom" | "top"; back: "shadow" | "box" };
-const defaultLook: Look = { size: 100, place: "bottom", back: "shadow" };
+export type Look = { size: number; place: "bottom" | "top"; back: "shadow" | "box" };
+export const defaultLook: Look = { size: 100, place: "bottom", back: "shadow" };
 type Config = {
   source: string;
   target: string;

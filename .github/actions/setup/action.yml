@@ -1,0 +1,23 @@
+name: Set up ani-desk
+description: Install Node packages and, when asked, a cached Rust toolchain
+inputs:
+  rust:
+    description: Rust cache key. Leave empty to skip Rust.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version: "24"
+        cache: npm
+    - run: npm ci
+      shell: bash
+    - uses: dtolnay/rust-toolchain@stable
+      if: inputs.rust != ''
+      with:
+        components: rustfmt, clippy
+    - uses: Swatinem/rust-cache@v2
+      if: inputs.rust != ''
+      with:
+        shared-key: ${{ inputs.rust }}

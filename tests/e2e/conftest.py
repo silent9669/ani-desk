@@ -16,38 +16,41 @@ def browser_context_args(browser_context_args):
 
 @pytest.fixture(scope="session")
 def vite_server():
-    # Start the Vite server
-    proc = subprocess.Popen(
-        ["npm", "run", "dev"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True
-    )
+    address = ("127.0.0.1", 1420)
 
-    # Wait for the port to be open
-    start_time = time.time()
-    port = 1420
-    host = "127.0.0.1"
-    server_ready = False
-    while time.time() - start_time < 15:
+    def listening():
         try:
-            with socket.create_connection((host, port), timeout=1):
-                server_ready = True
-                break
+            with socket.create_connection(address, timeout=1):
+                return True
         except OSError:
-            time.sleep(0.5)
+            return False
 
-    if not server_ready:
-        proc.kill()
-        raise RuntimeError("Vite dev server failed to start on port 1420")
-
-    yield proc
-
+    # Parallel workers share a server that was started before them.
+    if listening():
+        yield
+        return
+    proc = subprocess.Popen(["npm", "run", "dev"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    deadline = time.time() + 15
+    while not listening():
+        if time.time() > deadline:
+            proc.kill()
+            raise RuntimeError("Vite dev server failed to start on port 1420")
+        time.sleep(0.2)
+    yield
     proc.terminate()
     proc.wait()
 
+# Most tests start past the launch intro and the first-run setup.
+SKIP_WELCOME = """
+    if (!localStorage.getItem('test:welcome')) {
+        sessionStorage.setItem('ani-desk:intro', '1');
+        localStorage.setItem('shelf:setup', 'true');
+    }
+"""
+
 @pytest.fixture(scope="function")
 def mocked_page(page, vite_server):
+    page.add_init_script(SKIP_WELCOME)
     # Intercept and mock window.__TAURI_INTERNALS__.invoke and window.__tauri_ipc__ before page loads
     page.add_init_script("""
         window.__TAURI_INTERNALS__ = window.__TAURI_INTERNALS__ || {};
@@ -483,6 +486,7 @@ def mobile_mocked_page(mocked_page):
 
 @pytest.fixture(scope="function")
 def hosted_page(page, vite_server):
+    page.add_init_script(SKIP_WELCOME)
     state = {
         "signed_in": False,
         "users": [

@@ -8,7 +8,7 @@
     <a href="docs/PLAYBACK.md">Guide</a> ·
     <a href="docs/HOMELAB_OPERATIONS.md">Self-hosting</a>
   </p>
-  <p><a href="https://github.com/silent9669/ani-desk/actions/workflows/ci.yml"><img src="https://github.com/silent9669/ani-desk/actions/workflows/ci.yml/badge.svg" alt="CI status"></a></p>
+  <p><a href="https://github.com/silent9669/ani-desk/actions/workflows/ci.yml"><img src="https://github.com/silent9669/ani-desk/actions/workflows/ci.yml/badge.svg" alt="CI status"></a> <a href="https://github.com/silent9669/ani-desk/actions/workflows/desktop.yml"><img src="https://github.com/silent9669/ani-desk/actions/workflows/desktop.yml/badge.svg" alt="Desktop build status"></a></p>
 </div>
 
 ![Home on macOS with a featured show, a trending row and the navigation dock at the bottom](docs/screenshots/home.jpg)
@@ -22,9 +22,11 @@
 | Linux | AppImage, `.deb` or `.rpm` from [Releases](https://github.com/silent9669/ani-desk/releases/latest) |
 | Browser | [ani.dangphuc.me](https://ani.dangphuc.me), with an account from the server administrator |
 
-Releases can be older than this page. For the newest build, open a passing [CI run](https://github.com/silent9669/ani-desk/actions) and download it from **Artifacts**. CI builds are not notarized or code signed.
+Releases can be older than this page. For the newest build, open a passing [Desktop run](https://github.com/silent9669/ani-desk/actions/workflows/desktop.yml) and download it from **Artifacts**. CI builds are not notarized or code signed.
 
 If macOS says the app is damaged, run `xattr -cr /Applications/ani-desk.app`.
+
+The first launch asks for your language, caption style and theme. Run it again from **Settings → Run setup**.
 
 ## Watch
 

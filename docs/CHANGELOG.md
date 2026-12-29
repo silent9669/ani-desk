@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Next episode button in the player, also on N.
 - On-device page translation in the manga reader on macOS 26 or later.
 - Windows look with Mica, Segoe UI and Fluent icons, and Linux look with the system font and icon theme.
-- Windows and Linux builds in CI.
+- Launch intro and first-run setup.
+- Windows and Linux builds in CI, with a picture of each launched app.
 
 ### Changed
 - Moved navigation to a bottom dock and kept the ani-desk name and icon at the top of every page.

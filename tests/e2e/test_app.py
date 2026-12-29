@@ -1631,3 +1631,54 @@ def test_manga_page_translation_places_bubbles(mocked_page):
             "this computer only" if engine == "online" else "No language pack")
         page.get_by_label("Translate pages").select_option("")
     assert online == []
+
+
+def first_launch(page):
+    page.evaluate("""() => {
+        localStorage.clear();
+        sessionStorage.clear();
+        localStorage.setItem('test:welcome', '1');
+        localStorage.setItem('__TAURI_MOCK_STATE__', JSON.stringify(
+            {continue_watching: [], my_list: [], downloads: []}));
+    }""")
+    page.reload()
+
+
+def test_intro_plays_once_and_can_be_skipped(mocked_page):
+    page = mocked_page
+    first_launch(page)
+    expect(page.locator(".intro-play")).to_be_visible()
+    page.keyboard.press("Space")
+    expect(page.locator(".intro")).to_have_count(0, timeout=1000)
+    expect(page.locator(".setup")).to_be_visible()
+    page.reload()
+    expect(page.locator(".setup")).to_be_visible()
+    expect(page.locator(".intro-play")).to_have_count(0)
+
+
+def test_first_run_setup_saves_choices(mocked_page):
+    page = mocked_page
+    first_launch(page)
+    setup = page.get_by_role("dialog")
+    expect(setup).to_be_visible(timeout=6000)  # the intro ends by itself
+    setup.get_by_role("radio", name="Tiếng Việt").click()
+    setup.get_by_role("button", name="Continue").click()
+    setup.get_by_role("radiogroup", name="Auto-translate").get_by_role("radio", name="On").click()
+    setup.get_by_role("radio", name="Top").click()
+    expect(setup.locator(".caption-layer.at-top")).to_contain_text("Đêm vẫn còn dài.")
+    setup.get_by_role("button", name="Continue").click()
+    setup.get_by_role("radio", name="Black").click()
+    setup.get_by_role("button", name="Start watching").click()
+    expect(page.locator(".home-command-center")).to_be_visible()
+    assert page.locator("html").get_attribute("data-theme") == "oled"
+    saved = page.evaluate("['autoCaptions','language','captionLook','setup'].map(k => JSON.parse(localStorage.getItem('shelf:' + k)))")
+    assert saved[0] == "vi" and saved[1] == "vietnamese" and saved[2]["place"] == "top" and saved[3] is True
+    page.reload()
+    expect(page.locator(".home-command-center")).to_be_visible()
+    page.locator(".app-navigation-items button[aria-label=Search]").click()
+    expect(page.locator(".language-switch button.active")).to_have_text("Vietnamese")
+    page.locator(".app-navigation-items button[aria-label=Settings]").click()
+    page.get_by_role("button", name="Run setup").click()
+    expect(setup).to_be_visible()
+    setup.get_by_role("button", name="Skip").click()
+    expect(page.locator(".settings-page")).to_be_visible()

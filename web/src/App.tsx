@@ -3,7 +3,10 @@ import { MangaLibrary, SourceList } from "./Library";
 import type { Video } from "./feeds";
 import { invoke } from "@tauri-apps/api/core";
 import { EmptyPanel, IconButton, LOGO_SRC, plainDescription, showLogoFallback } from "./components";
+import { Intro, introPending } from "./Intro";
 import { SearchStage } from "./SearchStage";
+import { Setup } from "./Setup";
+import { readSetting, saveSetting } from "./shelf";
 import { VideoPlayer, formatTime } from "./VideoPlayer";
 import { sourcesForGroup, supports, resolveEpisode, type Group } from "./sources";
 import {
@@ -37,7 +40,7 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { animeKey, api, favoriteToAnime } from "./api";
@@ -77,6 +80,8 @@ const toolbarRoutes: Route[] = ["home", "catalog", "my-list", "downloads", "mang
 type AppTheme = "obsidian" | "oled" | "system";
 type AppScale = "compact" | "comfortable" | "large";
 type AppFont = "manrope" | "noto" | "system";
+const themes: Array<[AppTheme, string]> = [["obsidian", "Graphite"], ["oled", "Black"], ["system", "High contrast"]];
+const scales: Array<[AppScale, string]> = [["compact", "Compact"], ["comfortable", "Comfortable"], ["large", "Large"]];
 type ShelfSort = "recent" | "title" | "provider";
 type HomeFeatureSlide = {
   id: string;
@@ -97,7 +102,10 @@ function App() {
   const [catalogSelection, setCatalogSelection] = useState<CatalogAnime | null>(null);
   const [availability, setAvailability] = useState<ProviderAvailability[]>([]);
   const [catalogSearchError, setCatalogSearchError] = useState<AppError | null>(null);
-  const [languageGroup, setLanguageGroup] = useState<"english" | "vietnamese">("english");
+  const [languageGroup, setLanguageGroup] = useState<Group>(() => readSetting<Group>("language", "english") === "vietnamese" ? "vietnamese" : "english");
+  const [intro, setIntro] = useState(introPending);
+  const endIntro = useCallback(() => setIntro(false), []);
+  const [setup, setSetup] = useState(() => !readSetting("setup", false));
   const [discovery, setDiscovery] = useState<DiscoveryCatalog | null>(null);
   const [searchSelection, setSearchSelection] = useState<Anime | null>(null);
   const [selectedAnime, setSelectedAnime] = useState<Anime | null>(null);
@@ -215,6 +223,8 @@ function App() {
       setContinueWatching(history);
       setMyList(favorites);
       setDownloads(downloadLibrary);
+      // People who already use the app keep their settings.
+      if (history.length || favorites.length) finishSetup();
       void api.listProviderHealth().then((health) => {
         setSources(health);
         setSelectedSource((current) => health.find((source) => source.name === current?.name) ?? health[0] ?? null);
@@ -229,6 +239,16 @@ function App() {
     } finally {
       setBootstrapping(false);
     }
+  }
+
+  function finishSetup() {
+    saveSetting("setup", true);
+    setSetup(false);
+  }
+
+  function changeLanguage(group: Group) {
+    saveSetting("language", group);
+    setLanguageGroup(group);
   }
 
   async function refreshShelfData() {
@@ -525,7 +545,7 @@ function App() {
 
   function selectSearchLanguage(group: Group) {
     if (languageGroup === group) return;
-    setLanguageGroup(group);
+    changeLanguage(group);
     const nextSource = firstSearchableSource(sources, group);
     if (nextSource) selectSource(nextSource);
   }
@@ -887,13 +907,13 @@ function App() {
 
   useEffect(() => {
     if (!isTauriRuntime() || !navigator.userAgent.includes("Mac")) return;
-    const hidden = !!player || reading || !session || bootstrapping;
+    const hidden = !!player || reading || !session || bootstrapping || intro || setup;
     void invoke("sync_toolbar", { index: toolbarRoutes.indexOf(route), hidden, downloads: downloads.length })
       .catch(() => document.documentElement.classList.remove("native-toolbar"));
-  }, [route, !!player, !!session, bootstrapping, downloads.length, reading]);
+  }, [route, !!player, !!session, bootstrapping, downloads.length, reading, intro, setup]);
 
   useEffect(() => {
-    if (!session || player || bootstrapping) return;
+    if (!session || player || bootstrapping || intro || setup) return;
     function openRoute(next: Route) {
       if (next === route) {
         if (route === "search") document.querySelector<HTMLInputElement>(".search-input-shell input")?.focus();
@@ -921,25 +941,31 @@ function App() {
       window.removeEventListener("ani-navigate", handleNavigation);
       window.removeEventListener("keydown", handleKey);
     };
-  }, [route, session, !!player, bootstrapping]);
+  }, [route, session, !!player, bootstrapping, intro, setup]);
 
   useEffect(() => {
     document.querySelector(".app-shell")?.scrollTo({top: 0});
   }, [route]);
 
-  if (bootstrapping) {
-    return <BootSplash />;
+  if (intro || bootstrapping) {
+    return <Intro onDone={intro ? endIntro : undefined} />;
   }
 
   if (!session) {
     return <LoginScreen error={authError ?? error?.message ?? null} onLogin={signIn} />;
   }
 
+  if (setup) {
+    return <Setup language={languageGroup} onLanguage={changeLanguage}
+      themes={themes} theme={theme} onTheme={setTheme}
+      scales={scales} scale={appScale} onScale={setAppScale} onDone={finishSetup} />;
+  }
+
   return (
     <div className={`app-shell route-${route} ${session.hosted ? "edition-web" : "edition-desktop"}`}>
       {!session.hosted && !player && !reading && <div className="window-drag" data-tauri-drag-region="" />}
       {!player && !reading && <button className="app-navigation-brand" onClick={() => navigate("home")} aria-label="ani-desk home">
-        <img src={LOGO_SRC} alt="" />ani-desk
+        <i className="brand-mark"><img src={LOGO_SRC} alt="" /></i>ani-desk
       </button>}
       {!player && !reading && <AppNavigation
         route={route}
@@ -1038,6 +1064,7 @@ function App() {
             onThemeChange={setTheme}
             onScaleChange={setAppScale}
             onFontChange={setAppFont}
+            onSetup={() => setSetup(true)}
           />
         )}
 
@@ -1183,6 +1210,7 @@ function SettingsPage({
   onThemeChange,
   onScaleChange,
   onFontChange,
+  onSetup,
 }: {
   theme: AppTheme;
   appScale: AppScale;
@@ -1191,9 +1219,8 @@ function SettingsPage({
   onThemeChange: (theme: AppTheme) => void;
   onScaleChange: (scale: AppScale) => void;
   onFontChange: (font: AppFont) => void;
+  onSetup: () => void;
 }) {
-  const themes: Array<[AppTheme, string]> = [["obsidian", "Graphite"], ["oled", "Black"], ["system", "High contrast"]];
-  const scales: Array<[AppScale, string]> = [["compact", "Compact"], ["comfortable", "Comfortable"], ["large", "Large"]];
   const fonts: Array<[AppFont, string]> = [["system", "System"], ["manrope", "Manrope"], ["noto", "Noto Sans"]];
   function choices<T extends string>(label: string, options: Array<[T, string]>, value: T, onChange: (value: T) => void) {
     return (
@@ -1216,6 +1243,7 @@ function SettingsPage({
       <header className="settings-header">
         <IconButton label="Back" onClick={onBack}><ArrowLeft size={21} /></IconButton>
         <h1>Settings</h1>
+        <button className="settings-setup" onClick={onSetup}>Run setup</button>
       </header>
       <div className="settings-edit-grid">
         {choices("Theme", themes, theme, onThemeChange)}
@@ -1296,25 +1324,6 @@ function LoginScreen({
         <small className="login-footnote">Accounts are created by your ani-desk administrator.</small>
       </motion.section>
     </main>
-  );
-}
-
-function BootSplash() {
-  return (
-    <div className="boot-screen">
-      <motion.div
-        className="boot-brand"
-        initial={{ opacity: 0, scale: 0.9, rotate: -2 }}
-        animate={{ opacity: 1, scale: [0.9, 1.03, 1], rotate: 0 }}
-        transition={{ duration: 1.1, ease: "easeOut" }}
-      ><img src={LOGO_SRC} alt="" />ani-desk</motion.div>
-      <motion.div
-        className="boot-progress"
-        initial={{ scaleX: 0 }}
-        animate={{ scaleX: 1 }}
-        transition={{ duration: 1.4, ease: "easeInOut", repeat: Infinity, repeatType: "reverse" }}
-      />
-    </div>
   );
 }
 

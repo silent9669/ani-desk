@@ -1,11 +1,12 @@
-# Separate from ci.yml, whose result gates the hosted deployment.
-name: Windows and Linux
+# Builds, launches and photographs the app on each system.
+name: Desktop
 
 on:
   pull_request:
     branches: [master]
   push:
     branches: [master]
+    paths-ignore: ["**.md", "docs/**", "deploy/**"]
   workflow_dispatch:
 
 permissions:
@@ -20,53 +21,63 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  build:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Windows, os: windows-latest, bundle: nsis, path: "target/release/bundle/nsis/*.exe" }
-          - { name: Linux, os: ubuntu-24.04, bundle: deb, path: "target/release/bundle/deb/*.deb" }
+  macos:
+    name: macOS
+    runs-on: macos-26
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: ./.github/actions/setup
         with:
-          node-version: "24"
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - name: Install WebKitGTK and a virtual display
-        if: runner.os == 'Linux'
+          rust: macos
+      - name: Install media tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb adwaita-icon-theme imagemagick
-      - run: npm ci
+          for tool in ffmpeg yt-dlp mpv; do
+            command -v "$tool" || brew install "$tool"
+          done
+      - run: scripts/macos-ci.sh preflight
+      - run: scripts/macos-ci.sh build
+      - run: scripts/macos-ci.sh verify
+      - run: scripts/macos-ci.sh launch
+      - run: scripts/macos-ci.sh test
+      - run: scripts/macos-ci.sh media
+      - name: Package the app and check the extracted copy
+        run: |
+          ditto -c -k --keepParent --sequesterRsrc target/release/bundle/macos/ani-desk.app ani-desk-macOS-arm64.zip
+          ditto -x -k ani-desk-macOS-arm64.zip "$RUNNER_TEMP/unpacked"
+          codesign --verify --deep --strict "$RUNNER_TEMP/unpacked/ani-desk.app"
+          shasum -a 256 ani-desk-macOS-arm64.zip | tee ani-desk-macOS-arm64.zip.sha256 >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ani-desk-macOS-arm64
+          path: |
+            ani-desk-macOS-arm64.zip
+            ani-desk-macOS-arm64.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust: windows
       - name: Build the installer
         shell: bash
-        run: npm run tauri -- build --bundles ${{ matrix.bundle }} --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
-      - name: Lint and test the desktop crate
-        shell: bash
-        run: |
-          cargo clippy -p ani-desk --all-targets --locked -- -D warnings
-          cargo test -p ani-desk --locked
-      - name: Launch and capture the window (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session bash -ec '
-            target/release/ani-desk & pid=$!
-            sleep 20
-            kill -0 $pid
-            import -window root window.png
-            kill $pid'
-      - name: Launch and capture the window (Windows)
-        if: runner.os == 'Windows'
+        run: npm run tauri -- build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
+      - run: cargo clippy -p ani-desk --all-targets --locked -- -D warnings
+      - run: cargo test -p ani-desk --locked
+      - name: Launch and take a picture
         shell: pwsh
         run: |
           $app = Start-Process target/release/ani-desk.exe -PassThru
@@ -80,9 +91,45 @@ jobs:
           $app.Kill()
       - uses: actions/upload-artifact@v6
         with:
-          name: ani-desk-${{ matrix.name }}
+          name: ani-desk-Windows-x64
           path: |
-            ${{ matrix.path }}
+            target/release/bundle/nsis/*.exe
+            window.png
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    name: Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install WebKitGTK and a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb adwaita-icon-theme imagemagick
+      - uses: ./.github/actions/setup
+        with:
+          rust: linux
+      - name: Build the package
+        run: npm run tauri -- build --bundles deb --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked
+      - run: cargo clippy -p ani-desk --all-targets --locked -- -D warnings
+      - run: cargo test -p ani-desk --locked
+      - name: Launch and take a picture
+        run: |
+          xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session bash -ec '
+            target/release/ani-desk & pid=$!
+            sleep 20
+            kill -0 $pid
+            import -window root window.png
+            kill $pid'
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ani-desk-Linux-x64
+          path: |
+            target/release/bundle/deb/*.deb
             window.png
           if-no-files-found: error
           retention-days: 7
