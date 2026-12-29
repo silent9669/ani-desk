@@ -40,7 +40,7 @@
 .platform-linux .edition-desktop .app-navigation-items > button.active { background: #ffffff1a; }
 
 /* Mica shows the desktop tint through the window, so only the canvas is clear. */
+.mica:not([data-theme=oled]) { --color-paper: #202020; --color-paper-2: #2b2b2b; --color-paper-3: #383838; }
 .mica, .mica body, .mica #root, .mica .edition-desktop { background: transparent; }
-.mica .edition-desktop > main { background: #202020b3; }
+.mica .edition-desktop > main { background: color-mix(in srgb, var(--color-paper) 72%, transparent); }
 .mica .edition-desktop :is(.catalog-browser, .catalog-browser-header, .downloads-header, .page-title-row) { background: transparent; }
-.mica .edition-desktop .app-navigation { background: none; }

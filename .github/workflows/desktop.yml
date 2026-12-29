@@ -80,6 +80,7 @@ jobs:
       - name: Launch and take a picture
         shell: pwsh
         run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Continue
           $app = Start-Process target/release/ani-desk.exe -PassThru
           Start-Sleep 15
           if ($app.HasExited) { throw "ani-desk exited with $($app.ExitCode)" }
