@@ -15,9 +15,15 @@
 
 | System | How |
 | --- | --- |
-| macOS 15 or later, Apple Silicon | `brew install --cask silent9669/ani-desk/ani-desk`, or the [DMG](https://github.com/silent9669/ani-desk/releases/latest) |
+| macOS 15 or later, Apple Silicon | Homebrew, below, or the [DMG](https://github.com/silent9669/ani-desk/releases/latest) |
 | Windows | `.exe` or `.msi` from [Releases](https://github.com/silent9669/ani-desk/releases/latest) |
 | Linux | AppImage, `.deb` or `.rpm` from [Releases](https://github.com/silent9669/ani-desk/releases/latest) |
+
+```sh
+brew tap silent9669/ani-desk
+brew trust --cask silent9669/ani-desk/ani-desk
+brew install --cask silent9669/ani-desk/ani-desk
+```
 
 Releases can be older than this page. For the newest build, open a passing [Build run](https://github.com/silent9669/ani-desk/actions/workflows/build.yml) and download it from **Artifacts**. These builds are not notarized or code signed.
 
