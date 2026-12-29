@@ -21,14 +21,13 @@ import {
   House,
   Bookmark,
   LayoutGrid,
-  Clapperboard,
   Loader2,
   LogOut,
   Pause,
   Play,
   Plus,
   Search,
-  Settings2,
+  Settings,
   ShieldCheck,
   SlidersHorizontal,
   Star,
@@ -160,14 +159,6 @@ function App() {
     }, 900);
     return () => window.clearTimeout(handle);
   }, [bootstrapping]);
-
-  useEffect(() => {
-    const userAgent = navigator.userAgent.toLowerCase();
-    const root = document.documentElement;
-    root.classList.toggle("platform-macos", userAgent.includes("mac"));
-    root.classList.toggle("platform-windows", userAgent.includes("win"));
-    root.classList.toggle("platform-linux", userAgent.includes("linux"));
-  }, []);
 
   useEffect(() => {
     if (route !== "search" || catalogSelection) return;
@@ -890,6 +881,8 @@ function App() {
   const selectedAnimeIsFavorite = selectedAnime
     ? selectedAnime.isFavorite || myList.some((item) => item.animeId === animeKey(selectedAnime.provider, selectedAnime.id))
     : false;
+  const nextEpisode = player?.episodes.reduce<Episode | undefined>((next, item) =>
+    item.number > player.episode.number && (!next || item.number < next.number) ? item : next, undefined);
   const resumeHistory = selectedAnime ? findHistoryForAnime(selectedAnime, continueWatching) : undefined;
 
   useEffect(() => {
@@ -944,6 +937,10 @@ function App() {
 
   return (
     <div className={`app-shell route-${route} ${session.hosted ? "edition-web" : "edition-desktop"}`}>
+      {!session.hosted && <div className="window-drag" data-tauri-drag-region="" />}
+      {!player && !reading && <button className="app-navigation-brand" onClick={() => navigate("home")} aria-label="ani-desk home">
+        <img src={LOGO_SRC} alt="" />ani-desk
+      </button>}
       {!player && !reading && <AppNavigation
         route={route}
         hosted={session.hosted}
@@ -1123,6 +1120,10 @@ function App() {
             language={languageGroup}
             pending={pending}
             onSwitch={(position) => playEpisode(player.anime, player.episode, position, true)}
+            onNext={nextEpisode ? () => {
+              attempted.current = new Set();
+              return playEpisode(player.anime, nextEpisode, 0, true);
+            } : undefined}
             context={player}
             onClose={() => {
               cancelPlayback();
@@ -1155,13 +1156,10 @@ function AppNavigation({
     { route:"manga",label:"Manga",icon:<BookOpen size={17}/> },
     { route:"sources",label:"Sources",icon:<Layers size={17}/> },
     { route: "search", label: "Search", icon: <Search size={19} /> },
-    { route: "settings", label: "Settings", icon: <Settings2 size={19} /> },
+    { route: "settings", label: "Settings", icon: <Settings size={19} /> },
   ];
   return (
-    <nav className="app-navigation" aria-label="Primary navigation" data-tauri-drag-region="">
-      <button className="app-navigation-brand" onClick={() => onNavigate("home")} aria-label="ani-desk home">
-        <Clapperboard size={24} strokeWidth={2.3} /><span>ani-desk</span>
-      </button>
+    <nav className="app-navigation" aria-label="Primary navigation">
       <div className="app-navigation-items">
         {items.map((item) => (
           <button key={item.route} className={route === item.route ? "active" : ""}
@@ -1194,76 +1192,35 @@ function SettingsPage({
   onScaleChange: (scale: AppScale) => void;
   onFontChange: (font: AppFont) => void;
 }) {
-  const themes: Array<{ id: AppTheme; name: string; description: string }> = [
-    { id: "obsidian", name: "Graphite", description: "Soft charcoal with cool highlights." },
-    { id: "oled", name: "OLED Theatre", description: "Deeper surfaces for dark rooms and phones." },
-    { id: "system", name: "Device Contrast", description: "Follows the device contrast preference." },
-  ];
-  const scales: Array<{ id: AppScale; name: string; description: string }> = [
-    { id: "compact", name: "Compact", description: "More titles and controls on a 16-inch display." },
-    { id: "comfortable", name: "Comfortable", description: "Balanced spacing for everyday viewing." },
-    { id: "large", name: "Large", description: "Larger text and touch targets for shared screens." },
-  ];
-  const fonts: Array<{ id: AppFont; name: string; description: string }> = [
-    { id: "manrope", name: "Manrope", description: "Modern interface face with Vietnamese support." },
-    { id: "noto", name: "Noto Sans", description: "Highly legible Vietnamese and multilingual text." },
-    { id: "system", name: "System", description: "Uses the native font on macOS, iPhone, or browser." },
-  ];
+  const themes: Array<[AppTheme, string]> = [["obsidian", "Graphite"], ["oled", "Black"], ["system", "High contrast"]];
+  const scales: Array<[AppScale, string]> = [["compact", "Compact"], ["comfortable", "Comfortable"], ["large", "Large"]];
+  const fonts: Array<[AppFont, string]> = [["system", "System"], ["manrope", "Manrope"], ["noto", "Noto Sans"]];
+  function choices<T extends string>(label: string, options: Array<[T, string]>, value: T, onChange: (value: T) => void) {
+    return (
+      <section className="settings-edit-card">
+        <h2>{label}</h2>
+        <div className="appearance-options" role="radiogroup" aria-label={label}>
+          {options.map(([id, name]) => (
+            <button key={id} role="radio" aria-checked={value === id} className={value === id ? "active" : ""} onClick={() => onChange(id)}>
+              <strong>{name}</strong>
+              {value === id ? <Check size={17} /> : null}
+            </button>
+          ))}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="settings-page">
       <header className="settings-header">
         <IconButton label="Back" onClick={onBack}><ArrowLeft size={21} /></IconButton>
-        <div>
-          <p>Appearance</p>
-          <h1>Settings</h1>
-          <span>Customize how ani-desk looks on this device.</span>
-        </div>
+        <h1>Settings</h1>
       </header>
-
       <div className="settings-edit-grid">
-        <section className="settings-edit-card settings-theme-card">
-          <div className="settings-section-heading">
-            <div><h2>Theme</h2><p>Choose a background for your library.</p></div>
-          </div>
-          <div className="theme-options" role="radiogroup" aria-label="Application theme">
-            {themes.map((option) => (
-              <button key={option.id} role="radio" aria-checked={theme === option.id} aria-label={`${option.name}. ${option.description}`} title={option.description} className={theme === option.id ? "active" : ""} onClick={() => onThemeChange(option.id)}>
-                <i className={`theme-swatch theme-swatch-${option.id}`} />
-                <span><strong>{option.name}</strong><small>{option.description}</small></span>
-                {theme === option.id ? <Check size={17} /> : null}
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <section className="settings-edit-card">
-          <div className="settings-section-heading">
-            <div><h2>Interface size</h2><p>Balance information density with comfortable touch targets.</p></div>
-          </div>
-          <div className="appearance-options" role="radiogroup" aria-label="Interface size">
-            {scales.map((option) => (
-              <button key={option.id} role="radio" aria-checked={appScale === option.id} className={appScale === option.id ? "active" : ""} onClick={() => onScaleChange(option.id)}>
-                <span><strong>{option.name}</strong><small>{option.description}</small></span>
-                {appScale === option.id ? <Check size={17} /> : null}
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <section className="settings-edit-card">
-          <div className="settings-section-heading">
-            <div><h2>Reading font</h2><p>All choices support Vietnamese titles and interface text.</p></div>
-          </div>
-          <div className="appearance-options" role="radiogroup" aria-label="Reading font">
-            {fonts.map((option) => (
-              <button key={option.id} role="radio" aria-checked={appFont === option.id} className={appFont === option.id ? "active" : ""} onClick={() => onFontChange(option.id)}>
-                <span><strong>{option.name}</strong><small>{option.description}</small></span>
-                {appFont === option.id ? <Check size={17} /> : null}
-              </button>
-            ))}
-          </div>
-        </section>
+        {choices("Theme", themes, theme, onThemeChange)}
+        {choices("Size", scales, appScale, onScaleChange)}
+        {choices("Font", fonts, appFont, onFontChange)}
       </div>
     </section>
   );
@@ -1350,7 +1307,7 @@ function BootSplash() {
         initial={{ opacity: 0, scale: 0.9, rotate: -2 }}
         animate={{ opacity: 1, scale: [0.9, 1.03, 1], rotate: 0 }}
         transition={{ duration: 1.1, ease: "easeOut" }}
-      ><Clapperboard size={46} />ani-desk</motion.div>
+      ><img src={LOGO_SRC} alt="" />ani-desk</motion.div>
       <motion.div
         className="boot-progress"
         initial={{ scaleX: 0 }}
@@ -2109,11 +2066,7 @@ function DownloadsPage({
         <IconButton label="Back" onClick={onBack}>
           <ArrowLeft size={21} />
         </IconButton>
-        <div>
-          <p className="eyebrow">Offline library</p>
-          <h1>Downloads</h1>
-          <p>Episodes saved on this device, ready without opening a provider again.</p>
-        </div>
+        <h1>Downloads</h1>
         <button className="downloads-refresh" onClick={onRefresh}>
           <HardDrive size={17} /> Refresh library
         </button>
@@ -2157,7 +2110,7 @@ function DownloadsPage({
 
       <section className="download-section completed-downloads">
         <div className="download-section-heading">
-          <div><p className="eyebrow">Local episodes</p><h2>Completed</h2></div>
+          <h2>Completed</h2>
           <span>{downloads.length}</span>
         </div>
         {downloads.length ? (
@@ -2675,7 +2628,6 @@ function DetailPage({
                 <span>Range {activeRangeLabel} / {episodes.length} total</span>
               </div>
               <div className="episode-heading-actions">
-                <strong>{visibleEpisodes.length} shown</strong>
               </div>
             </div>
             <div className="mobile-episode-range">
@@ -2771,7 +2723,7 @@ function DetailPage({
                         </span>
                         <span className="episode-row-copy">
                           <strong>Episode {episode.number}</strong>
-                          <small>{episodeTitleDetail(episode.title, episode.number) || "Ready to play"}</small>
+                          {episodeTitleDetail(episode.title, episode.number) && <small>{episodeTitleDetail(episode.title, episode.number)}</small>}
                         </span>
                         {isResume && <span className="episode-resume-pill">Resume</span>}
                         <button

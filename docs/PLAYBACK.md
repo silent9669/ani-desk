@@ -20,6 +20,8 @@ This local macOS build uses [ani-desk 7c1afef](https://github.com/silent9669/ani
 | Wikimedia Commons | English, Vietnamese | Search captioned files, with a file title fallback if full-text search is busy |
 | PeerTube | Multilingual | Public videos, playlists, progressive files and available caption tracks on peertube.tv |
 | Blender | Multilingual | Public videos on video.blender.org |
+| Internet Archive | English | Films from curated collections that carry a public domain or Creative Commons license, with SRT or WebVTT files |
+| NASA | English | Documentaries and mission films, with captions when NASA supplies them |
 
 AllAnime, AnimeGG, MovieBox, KKPhim and OPhim remain configurable. OPhim is off by default. HiAnime's old stub is excluded from the registry. No NguonC or MegaPlay integration is included. Provider status is a point-in-time check. Titles, tracks and host availability vary. The local checks encountered an OPhim search HTTP 404 and a failed AllAnime health probe. The sample config lists switches under `[sources]`. Disabling a source there takes effect on restart.
 
@@ -29,7 +31,11 @@ On a Mac, install the optional media tools with `brew install ffmpeg yt-dlp mpv`
 
 Use **Sources → Engsub / Vietsub** to narrow the provider list. **CC tracks** selects providers capable of returning separate subtitles. A provider may offer only burned-in subtitles or a different language on a particular episode.
 
-On macOS, choose **CC → Auto-translate → Tiếng Việt** or **English** once. This preference persists across episodes, including downloads. The player prefers matching dialogue, then translates another recognized language on device. A later matching track replaces translation. Selecting a track or stopping translation manually overrides automation for the current video. Auto-translate never sends text to LibreTranslate.
+Choose **CC → Auto-translate → Tiếng Việt** or **English** once. This preference persists across episodes, including downloads. The player prefers matching dialogue, then translates another recognized language. A later matching track replaces translation. Selecting a track or stopping translation manually overrides automation for the current video.
+
+Auto-translate uses the engine selected below it. On a Mac that is Apple Translation, on device, unless you choose LibreTranslate. On Windows, Linux and the web it is LibreTranslate, which starts at `http://127.0.0.1:5000`. Caption text goes to another server only after you enter its address.
+
+**Size**, **Position** and **Background** apply to every source and are remembered. Move captions to the top when a source has subtitles burned into the bottom of the picture. Signs that a subtitle file places at the top stay there. Picture in Picture uses the system caption style.
 
 In the built-in player select **CC**, choose a timed text track or import SRT/WebVTT, set the source and target languages and click **Translate captions**. Translation follows playback and seeks. Disable **Keep original text** for translated lines only. Stop translation to restore the original cues. This works on text captions, including saved sidecars. Audio, burned-in subtitles and external mpv windows are outside this feature.
 
@@ -37,7 +43,11 @@ Apple Translation uses installed language packs on macOS 26 or newer. Download t
 
 ## Manga and custom sources
 
-In **Manga** select MangaDex and a language, then search or browse. Only chapters readable through the API are listed. Save a book to keep a shortcut. Remote pages still need internet access. For offline reading import a CBZ or ZIP containing page images. The app stores imported books in IndexedDB and remembers the last page of each chapter. Clearing app or browser site data deletes these copies. Arrow keys follow the selected reading direction. Click either side to turn a page. Click the center or press H to hide and restore the reader controls. Escape closes the reader. **Continue reading** reopens the last chapter and page for MangaDex, a saved custom book or an imported CBZ. The reader remembers the fit and direction settings.
+In **Manga** select MangaDex and a language, then search or browse. Only chapters readable through the API are listed. Save a book to keep a shortcut. Remote pages still need internet access. For offline reading import a CBZ or ZIP containing page images. The app stores imported books in IndexedDB and remembers the last page of each chapter. Clearing app or browser site data deletes these copies. Arrow keys follow the selected reading direction. Click either side to turn a page. Click the center or press H to hide and restore the reader controls.
+
+On macOS 26 or later, use the translate menu in the reader to replace a page's text with Vietnamese or English. Vision reads Japanese, Korean, Chinese, English and Vietnamese on the Mac, then Apple Translation translates each speech bubble. Both languages must be downloaded in System Settings. Stylized lettering and sound effects can be missed.
+
+ Escape closes the reader. **Continue reading** reopens the last chapter and page for MangaDex, a saved custom book or an imported CBZ. The reader remembers the fit and direction settings.
 
 In **Sources**, add a public HTTPS address for an extended M3U playlist or a JSON feed. You can also play a direct video URL. The desktop reader accepts up to 8 MiB of feed data. Browser builds require CORS from the source. Use trusted sources, since viewing a title requests its artwork and content directly. URLs are stored locally. Avoid including secrets in them.
 

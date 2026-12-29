@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isNativeRuntime } from "./api";
+import type { Bubble } from "./page-tools";
+import { defaultEngine, translateLines } from "./translate";
 import {
   httpsUrl,
   parseFeed,
@@ -185,4 +187,29 @@ export async function importArchive(file: File) {
     title: file.name.replace(/\.(cbz|zip)$/i, ""),
     images,
   });
+}
+
+export async function translatePage(page: string, to: string) {
+  // Imported pages are blobs. Send their bytes, but let Rust fetch remote pages.
+  if (page.startsWith("blob:")) {
+    const blob = await (await fetch(page)).blob();
+    page = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(",")[1]);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+  const { bubbles, source } = await invoke<{
+    bubbles: Bubble[];
+    source: string;
+  }>("read_page", { page });
+  if (!bubbles.length || source.slice(0, 2) === to) return [];
+  const engine = defaultEngine(readSetting("captionEngine", ""));
+  const lines = await translateLines(
+    engine,
+    { from: source, to, lines: bubbles.map((b) => b.text) },
+    readSetting("captionEndpoint", ""),
+  );
+  return bubbles.map((bubble, i) => ({ ...bubble, text: lines[i] }));
 }

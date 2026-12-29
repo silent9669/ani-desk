@@ -3,7 +3,7 @@ import { languageCode } from "./caption-tools";
 import { Captions } from "./Captions";
 import type Hls from "hls.js";
 import type { MediaPlayerClass, Representation } from "dashjs";
-import { ArrowLeft, Maximize2, Pause, PictureInPicture2, Play, SkipBack, SkipForward, Volume2, VolumeX, Loader2 } from "lucide-react";
+import { ArrowLeft, Captions as CaptionsIcon, Maximize2, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, SkipForward, Volume2, VolumeX, Loader2 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
 import { animeKey, api } from "./api";
@@ -12,10 +12,11 @@ import type { PlayerContext } from "./types";
 
 type QualityLevel = { index: number; label: string; id?: string };
 
-export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
+export function VideoPlayer({ context, onClose, onSwitch, onNext, pending, language }: {
   context: PlayerContext;
   onClose: () => void;
   onSwitch: (position: number) => Promise<void>;
+  onNext?: () => Promise<void>;
   pending: string | null;
   language: "english" | "vietnamese";
 }) {
@@ -250,6 +251,9 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
       } else if (event.key.toLowerCase() === "m") {
         event.preventDefault();
         toggleMute();
+      } else if (event.key.toLowerCase() === "n" && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault();
+        void playNext();
       } else if (event.key.toLowerCase() === "f") {
         event.preventDefault();
         void toggleFullscreen();
@@ -263,7 +267,7 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [volume, muted, isPlaying, ccOpen]);
+  }, [volume, muted, isPlaying, ccOpen, onNext, pending]);
 
   useEffect(() => {
     revealControls();
@@ -405,6 +409,13 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
     }
   }
 
+  async function playNext() {
+    if (!onNext || pending) return;
+    videoRef.current?.pause();
+    void saveProgress(true);
+    await onNext().catch(() => setError("The next episode could not be opened."));
+  }
+
   async function closePlayer() {
     void saveProgress(true);
     onClose();
@@ -443,7 +454,7 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
           />
         ))}
       </video>
-      <Captions controlsVisible={ccOpen || showControls} video={videoRef} offline={!!context.offline} preferred={language === "vietnamese" ? "vi" : "en"} open={ccOpen} close={()=>setCcOpen(false)} />
+      <Captions video={videoRef} offline={!!context.offline} preferred={language === "vietnamese" ? "vi" : "en"} open={ccOpen} close={()=>setCcOpen(false)} />
 
       {(pending || (buffering && !error)) && (
         <div className="playback-status" role="status"><Loader2 className="spin" size={18} />{pending || "Buffering…"}</div>
@@ -477,13 +488,13 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
 
       <div className="player-center">
         <button onClick={() => seekBy(-10)} aria-label="Back 10 seconds">
-          <SkipBack size={30} />
+          <RotateCcw size={28} />
         </button>
         <button className="play-ring" onClick={togglePlay} aria-label={isPlaying ? "Pause" : "Play"}>
           {isPlaying ? <Pause size={34} /> : <Play size={34} />}
         </button>
         <button onClick={() => seekBy(10)} aria-label="Forward 10 seconds">
-          <SkipForward size={30} />
+          <RotateCw size={28} />
         </button>
         <AnimatePresence mode="wait">
           {skipFeedback ? (
@@ -522,6 +533,7 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
             <small>{episodeLabel(context.episode.number, context.episode.title)}</small>
           </div>
           <div className="player-utility-pill">
+            {onNext && <button className="player-next" disabled={!!pending} onClick={() => void playNext()} title="Next episode (N)"><SkipForward size={18} />Next episode</button>}
             {context.playback.canFallbackToMpv && <button disabled={mpvBusy || !!pending} onClick={() => void openMpv()} title="Continue in mpv">{mpvBusy ? "Opening…" : "mpv"}</button>}
             <button onClick={() => void toggleFullscreen()} aria-label="Toggle fullscreen" title="Toggle fullscreen">
               <Maximize2 size={18} />
@@ -533,7 +545,7 @@ export function VideoPlayer({ context, onClose, onSwitch, pending, language }: {
               {levels.map((level) => <option value={String(level.index)} key={level.index}>{level.label}</option>)}
             </select>
             </label>
-            <button aria-label="Subtitles and translation" aria-expanded={ccOpen} onClick={()=>setCcOpen(!ccOpen)}>CC</button>
+            <button aria-label="Subtitles and translation" aria-expanded={ccOpen} onClick={()=>setCcOpen(!ccOpen)}><CaptionsIcon size={20} /></button>
           </div>
         </div>
         <div className="player-timeline">

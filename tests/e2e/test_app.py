@@ -250,7 +250,6 @@ def test_t1_search_idle_banner_and_suggestion(mocked_page):
     welcome = mocked_page.locator(".search-welcome")
     expect(welcome).to_be_visible()
     expect(welcome).to_contain_text("Search all sources")
-    expect(welcome).to_contain_text("Your query stays in place")
     welcome.get_by_role("button", name="One Piece").click()
     expect(mocked_page.locator(".search-input-shell input")).to_have_value("One Piece")
     mocked_page.wait_for_selector(".search-result")
@@ -306,8 +305,8 @@ def test_t1_mobile_hosted_login_settings_theme_and_logout(mobile_hosted_page):
     expect(mobile_hosted_page.locator(".settings-edit-card")).to_have_count(3)
     expect(mobile_hosted_page.get_by_text("Family access", exact=True)).to_have_count(0)
 
-    mobile_hosted_page.get_by_role("radio", name="OLED Theatre. Deeper surfaces for dark rooms and phones.").click()
-    expect(mobile_hosted_page.get_by_role("radio", name="OLED Theatre. Deeper surfaces for dark rooms and phones.")).to_have_attribute("aria-checked", "true")
+    mobile_hosted_page.get_by_role("radio", name="Black").click()
+    expect(mobile_hosted_page.get_by_role("radio", name="Black")).to_have_attribute("aria-checked", "true")
     assert mobile_hosted_page.locator("html").get_attribute("data-theme") == "oled"
 
     metrics = mobile_hosted_page.evaluate("""() => ({
@@ -322,14 +321,14 @@ def test_t1_mobile_hosted_login_settings_theme_and_logout(mobile_hosted_page):
     mobile_hosted_page.locator(".app-shell").evaluate("node => node.scrollTo(0, node.scrollHeight)")
     mobile_hosted_page.wait_for_timeout(250)
     bottom_metrics = mobile_hosted_page.evaluate("""() => {
-        const navigation = document.querySelector('.app-navigation').getBoundingClientRect();
+        const navigation = document.querySelector('.app-navigation-items').getBoundingClientRect();
         const lastPanel = document.querySelector('.settings-edit-card:last-child').getBoundingClientRect();
         return {
-            navigationBottom: navigation.bottom, viewport: window.innerHeight,
+            navigationTop: navigation.top, viewport: window.innerHeight,
             lastPanelBottom: lastPanel.bottom,
         };
     }""")
-    assert bottom_metrics["navigationBottom"] < bottom_metrics["lastPanelBottom"] <= bottom_metrics["viewport"]
+    assert bottom_metrics["lastPanelBottom"] <= bottom_metrics["navigationTop"] < bottom_metrics["viewport"]
 
     mobile_hosted_page.locator(".app-navigation-items button:has-text('Home')").click()
     mobile_hosted_page.get_by_role("button", name="Sign out family-admin").click()
@@ -396,27 +395,25 @@ def test_t1_narrow_mobile_search_scrolls_without_overlap(mobile_mocked_page):
     mobile_mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     expect(mobile_mocked_page.locator(".search-welcome")).to_be_visible()
     expect(mobile_mocked_page.locator(".search-suggestions")).to_be_visible()
-    expect(mobile_mocked_page.locator(".search-welcome-provider")).to_be_visible()
     mobile_mocked_page.wait_for_timeout(600)
 
     metrics = mobile_mocked_page.evaluate("""() => {
         const shell = document.querySelector('.app-shell.route-search');
         const suggestions = document.querySelector('.search-suggestions');
-        const provider = document.querySelector('.search-welcome-provider');
         return {
             viewport: window.innerWidth,
             page: document.documentElement.scrollWidth,
             shellClientHeight: shell?.clientHeight ?? 0,
             shellScrollHeight: shell?.scrollHeight ?? 0,
             suggestionsBottom: suggestions?.getBoundingClientRect().bottom ?? 0,
-            providerTop: provider?.getBoundingClientRect().top ?? 0,
+            navigationTop: document.querySelector('.app-navigation-items').getBoundingClientRect().top,
         };
     }""")
 
     assert metrics["viewport"] == 330
     assert metrics["page"] <= metrics["viewport"]
     assert metrics["shellScrollHeight"] >= metrics["shellClientHeight"]
-    assert metrics["suggestionsBottom"] <= metrics["providerTop"]
+    assert metrics["suggestionsBottom"] <= metrics["navigationTop"]
 
 def test_t1_search_results_pane(mocked_page):
     mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
@@ -491,20 +488,19 @@ def test_t1_episode_page_open(mocked_page):
     expect(mocked_page.locator(".episode-list-panel")).to_be_visible()
     expect(mocked_page.locator(".detail-info-panel")).to_be_visible()
     geometry = mocked_page.evaluate("""() => {
-        const navigation = document.querySelector('.app-navigation').getBoundingClientRect();
+        const navigation = document.querySelector('.app-navigation-items').getBoundingClientRect();
         const range = document.querySelector('.episode-range-panel').getBoundingClientRect();
-        const back = document.querySelector('.detail-back-button').getBoundingClientRect();
         const detail = document.querySelector('.detail-chooser-grid').getBoundingClientRect();
         return {
-            navigationBottom: navigation.bottom,
+            navigationTop: navigation.top,
             rangeTop: range.top,
-            backTop: back.top,
+            rangeBottom: range.bottom,
             detailRight: detail.right,
             viewport: window.innerWidth,
         };
     }""")
-    assert geometry["rangeTop"] >= geometry["navigationBottom"] + 8
-    assert geometry["backTop"] >= geometry["navigationBottom"]
+    assert geometry["rangeTop"] >= 8
+    assert geometry["rangeBottom"] <= geometry["navigationTop"]
     assert geometry["detailRight"] <= geometry["viewport"]
 
 def test_t1_episode_list_visibility(mocked_page):
@@ -910,7 +906,6 @@ def test_t2_episode_page_no_episodes(mocked_page):
     }""")
     mocked_page.locator(".detail-actions button.primary").click()
     mocked_page.wait_for_timeout(500)
-    expect(mocked_page.locator(".episode-panel")).to_contain_text("0 shown")
     expect(mocked_page.locator(".episode-list-shell")).to_contain_text("No playable episodes are currently available from AllAnime.")
     expect(mocked_page.locator(".detail-info-panel .preview-meta")).to_contain_text("0 playable")
     unavailable = mocked_page.locator(".detail-info-panel .detail-actions button").filter(has_text="Unavailable")
@@ -1461,3 +1456,160 @@ def test_auto_caption_preference_and_late_track(mocked_page):
     expect(page.get_by_label("Caption track")).to_have_value("1")
     expect(page.get_by_role("button", name="Translate captions")).to_be_visible()
     assert page.evaluate("document.querySelector('video').textTracks[1].cues[0].text") == "Chào bạn"
+
+
+@pytest.mark.parametrize("width,height", [(1440, 900), (1100, 720), (390, 844)])
+def test_navigation_docks_below_content(mocked_page, width, height):
+    page = mocked_page
+    page.set_viewport_size({"width": width, "height": height})
+    dock = page.locator(".app-navigation-items")
+    for name in ["Browse", "My List", "Downloads", "Manga", "Sources", "Search", "Settings", "Home"]:
+        dock.get_by_role("button", name=name, exact=True).click()
+        expect(page.locator(".app-navigation-brand")).to_have_text("ani-desk")
+        box = dock.bounding_box()
+        assert box["y"] > height - 100 and box["y"] + box["height"] <= height
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width
+    logo = page.locator(".app-navigation-brand img")
+    assert logo.evaluate("node => node.naturalWidth") > 0
+
+
+def test_caption_overlay_size_position_and_background(mocked_page):
+    page = mocked_page
+    page.get_by_role("button", name="Sources", exact=True).click()
+    page.get_by_role("button", name="Open a video").click()
+    page.get_by_label("Source URL").fill("https://example.org/demo.mp4")
+    page.get_by_role("button", name="Play", exact=True).click()
+    # No media is loaded, so provide the cues a playing track would activate.
+    page.evaluate("""() => {
+        const track = document.querySelector('video').addTextTrack('subtitles','English','en');
+        const sign = new VTTCue(0, 9, 'Tokyo <i>Station</i>');
+        sign.snapToLines = false; sign.line = 10;
+        const cues = [new VTTCue(0, 9, 'Tom &amp; Jerry'), sign];
+        cues.forEach(cue => track.addCue(cue));
+        Object.defineProperty(track, 'activeCues', {value: cues});
+        window.captionTrack = track;
+    }""")
+    page.wait_for_function("window.captionTrack.mode === 'hidden'")
+    page.evaluate("window.captionTrack.dispatchEvent(new Event('cuechange'))")
+    below = page.locator(".caption-layer:not(.at-top)")
+    above = page.locator(".caption-layer.at-top")
+    expect(below).to_have_text("Tom & Jerry")
+    expect(above).to_have_text("Tokyo Station")
+    font = "node => parseFloat(getComputedStyle(node).fontSize)"
+    before = below.evaluate(font)
+    page.get_by_role("button", name="Subtitles and translation").click()
+    page.get_by_label("Caption size").fill("200")
+    assert below.evaluate(font) == pytest.approx(before * 2)
+    page.get_by_label("Caption background").select_option("box")
+    expect(below).to_have_attribute("data-back", "box")
+    page.get_by_label("Caption position").select_option("top")
+    expect(below).to_have_count(0)
+    expect(above.locator("p")).to_have_count(2)
+    assert '"place":"top"' in page.evaluate("localStorage.getItem('shelf:captionLook')")
+
+
+def test_auto_translate_without_apple_falls_back_online(mocked_page):
+    page = mocked_page
+    page.evaluate("Object.defineProperty(navigator, 'userAgent', {value: 'Windows NT 10.0'})")
+    sent = []
+    cors = {"Access-Control-Allow-Origin": "*"}
+
+    def limited(route):
+        sent.append("google")
+        route.fulfill(status=429, body="", headers=cors)
+
+    def second(route):
+        sent.append("second")
+        route.fulfill(json=["Xin chào"], headers=cors)
+
+    def server(route):
+        sent.append(route.request.post_data_json["q"])
+        route.fulfill(json={"translatedText": ["Chào bạn"]}, headers=cors)
+
+    page.route("https://translate.googleapis.com/**", limited)
+    page.route("https://clients5.google.com/**", second)
+    page.route("http://127.0.0.1:5000/**", server)
+    page.get_by_role("button", name="Sources", exact=True).click()
+    page.get_by_role("button", name="Open a video").click()
+    page.get_by_label("Source URL").fill("https://example.org/demo.mp4")
+    page.get_by_role("button", name="Play", exact=True).click()
+    page.evaluate("""() => document.querySelector('video')
+        .addTextTrack('subtitles','English','en').addCue(new VTTCue(0, 180, 'Hello'))""")
+    page.wait_for_timeout(900)
+    assert sent == []
+    page.get_by_role("button", name="Subtitles and translation").click()
+    page.get_by_label("Auto-translate", exact=True).select_option("vi")
+    expect(page.locator(".cc-panel [role=status]")).to_contain_text("1 cue")
+    text = "document.querySelector('video').textTracks[0].cues[0].text"
+    assert page.evaluate(text) == "Hello\nXin chào"
+    assert sent == ["google", "second"]
+    page.get_by_role("button", name="Stop translation").click()
+    page.get_by_label("Translation engine").select_option("server")
+    page.get_by_role("button", name="Translate captions").click()
+    page.wait_for_function(text + " === 'Hello\\nChào bạn'")
+    assert sent[-1] == ["Hello"]
+
+
+def test_next_episode_button_and_shortcut(mocked_page):
+    page = mocked_page
+    page.locator(".app-navigation-items button[aria-label=Search]").click()
+    page.locator(".search-input-shell input").fill("Naruto")
+    page.locator(".search-result").first.click()
+    page.locator(".detail-actions button.primary").click()
+    page.locator(".episode-list-row").first.click()
+    playing = page.locator(".player-now-playing small")
+    expect(playing).to_have_text("Episode 1")
+    expect(page.locator(".app-navigation-brand")).to_have_count(0)
+    page.get_by_role("button", name="Next episode").click()
+    expect(playing).to_have_text("Episode 2")
+    page.keyboard.press("n")
+    expect(playing).to_have_text("Episode 3")
+
+
+def test_manga_page_translation_places_bubbles(mocked_page):
+    import io
+    import struct
+    import zipfile
+    import zlib
+
+    def png(width, height):
+        def chunk(kind, data):
+            body = kind + data
+            return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+        rows = (b"\0" + b"\xff" * width) * height
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as book:
+        book.writestr("1.png", png(500, 700))
+        book.writestr("2.png", png(500, 700))
+    page = mocked_page
+    page.evaluate("""() => {
+        Object.defineProperty(navigator, "userAgent", {value:"Macintosh"});
+        const invoke = window.__TAURI_INTERNALS__.invoke;
+        window.pageRequests = [];
+        window.__TAURI_INTERNALS__.invoke = (cmd, args) => {
+            if (cmd === 'translate_captions') return Promise.resolve(
+                args.from === 'ja' && args.to === 'vi' ? ['Xin chào'] : args.lines);
+            if (cmd !== 'read_page') return invoke(cmd, args);
+            window.pageRequests.push(args);
+            return Promise.resolve({source: 'ja', bubbles: [{x:.5, y:.1, w:.2, h:.1, text:'こんにちは'}]});
+        };
+    }""")
+    page.get_by_role("button", name="Manga", exact=True).click()
+    page.get_by_label("Import CBZ").set_input_files(
+        {"name": "Demo.cbz", "mimeType": "application/zip", "buffer": archive.getvalue()})
+    page.locator(".catalog-card").filter(has_text="Demo").click()
+    page.get_by_role("button", name="Read now").click()
+    expect(page.locator(".reader-page img")).to_be_visible()
+    assert page.evaluate("window.pageRequests.length") == 0
+    page.get_by_label("Translate pages").select_option("vi")
+    bubble = page.locator(".reader-page foreignObject")
+    expect(bubble).to_have_text("Xin chào")
+    request = page.evaluate("window.pageRequests[0]")
+    assert request["page"].startswith("iVBOR")
+    page.get_by_role("button", name="Next page").click()
+    page.wait_for_function("window.pageRequests.length === 2")
+    page.get_by_label("Translate pages").select_option("")
+    expect(bubble).to_have_count(0)

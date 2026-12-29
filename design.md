@@ -29,9 +29,9 @@ panels. Content rails and poster art remain visually solid and legible.
 - Operations documentation: **Long Document** — command-oriented prose with
   diagrams and failure playbooks, not coding documentation.
 
-Desktop navigation uses a compact side rail. Mobile navigation uses a safe-area
-bottom bar with no more than five destinations; secondary actions live in a
-sheet. App screens do not add marketing footers.
+Navigation is a bottom dock on every platform: Liquid Glass on macOS, a Fluent bar
+on Windows, an Adwaita bar on Linux. Phones show labels under the icons and respect
+the safe area. The app icon sits at the left of the desktop dock. App screens do not add marketing footers.
 
 ## Theme — Obsidian Cinema
 

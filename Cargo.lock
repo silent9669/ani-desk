@@ -101,6 +101,7 @@ dependencies = [
  "base64 0.22.1",
  "cc",
  "chrono",
+ "gtk",
  "reqwest",
  "serde",
  "serde_json",

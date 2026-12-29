@@ -147,6 +147,9 @@ export function SearchStage({
               const recoverable = Boolean(source.verificationUrl || source.websiteUrl);
               const enabled = source.capabilities.search && (source.status !== "unavailable" || recoverable);
               const isActive = (!allSources || !!selectedCatalog) && selectedSource?.name === source.name;
+              const note = source.status === "unavailable" && source.verificationUrl ? "Verify / Xác minh"
+                : source.status === "unavailable" ? "Offline"
+                : option?.anime || hasDirectResult ? "Results" : null;
               return (
                 <button
                   key={source.name}
@@ -157,7 +160,7 @@ export function SearchStage({
                 >
                   <i className={`health-dot ${source.status}`} />
                   <strong>{source.name}</strong>
-                  <span>{source.status === "unavailable" && source.verificationUrl ? "Verify / Xác minh" : option?.anime ? "Available" : hasDirectResult ? "Results" : source.status === "unavailable" ? "Offline" : enabled ? "Search" : "Unavailable"}</span>
+                  {note && <span>{note}</span>}
                 </button>
               );
             })}
@@ -208,7 +211,6 @@ export function SearchStage({
         >
           <div className="search-welcome-copy">
             <h1>Search {allSources ? "all sources" : selectedSource?.name ?? "a provider"}</h1>
-            <p>Type at least two letters. Your query stays in place when you switch language or source.</p>
             <div className="search-suggestions" aria-label="Search suggestions">
               {["One Piece", "Naruto", "Your Name"].map((suggestion) => (
                 <button
@@ -225,13 +227,6 @@ export function SearchStage({
               ))}
             </div>
           </div>
-          <aside className="search-welcome-provider">
-            <Film size={22} />
-            <div>
-              <strong>{allSources ? "All sources" : selectedSource?.name ?? "Choose a provider"}</strong>
-              <span>{allSources ? "Results appear as providers respond." : selectedSource ? `${selectedSource.language} · ${providerStatusLabel(selectedSource)}` : "Select a source above to search its catalog."}</span>
-            </div>
-          </aside>
         </motion.section>
       )}
 
@@ -311,7 +306,7 @@ export function SearchStage({
                     <h1>{previewTitle}</h1>
                     <p>{plainDescription(previewDescription) || "No synopsis is available for this title."}</p>
                     <div className="preview-meta">
-                      <span><Film size={16} /> {previewMeta.episodes ? `${previewMeta.episodes} episodes` : selectedCatalog?.format || "Title"}</span>
+                      <span><Film size={16} /> {previewMeta.episodes ? `${previewMeta.episodes} ${previewMeta.episodes === 1 ? "episode" : "episodes"}` : selectedCatalog?.format || "Title"}</span>
                       <span><SlidersHorizontal size={16} /> {previewMeta.category}</span>
                     </div>
                     <div className="detail-actions">

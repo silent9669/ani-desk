@@ -37,9 +37,9 @@ export function cueBatch<
   T extends { startTime: number; endTime: number; text: string },
 >(cues: ArrayLike<T>, time: number, done: Map<T, string>) {
   const batch: T[] = [];
-  for (let i = 0; i < cues.length && batch.length < 12; i++) {
+  for (let i = 0; i < cues.length && batch.length < 24; i++) {
     const cue = cues[i];
-    if (cue.startTime > time + 45) break;
+    if (cue.startTime > time + 120) break;
     if (cue.endTime > time && !done.has(cue) && cue.text?.trim())
       batch.push(cue);
   }
@@ -73,4 +73,42 @@ export function bestTrack<T extends { language: string; label: string }>(
     );
   };
   return tracks.slice().sort((a, b) => rank(a) - rank(b))[0] ?? null;
+}
+
+type Placed = { line: number | "auto"; snapToLines: boolean };
+// Signs and notes authored for the top of the picture stay there.
+export function cueAtTop({ line, snapToLines }: Placed) {
+  return line !== "auto" && line >= 0 && line < (snapToLines ? 6 : 50);
+}
+// Read the parsed cue so markup and entities do not reach the screen.
+export function cueText(cue: { text: string; getCueAsHTML?: () => Node }) {
+  return (cue.getCueAsHTML?.().textContent || cue.text).trim();
+}
+
+export type Job = { from: string; to: string; lines: string[]; signal?: AbortSignal };
+export type Service = (job: Job) => Promise<string[]>;
+
+/** Try each service until one returns a translation for every line. */
+export async function firstComplete(services: Service[], job: Job) {
+  // Line breaks separate cues, so a cue cannot contain one.
+  const lines = job.lines.map((line) => line.replace(/\s+/g, " ").trim());
+  let failure: unknown;
+  for (const service of services) {
+    try {
+      const result = await service({ ...job, lines });
+      if (
+        Array.isArray(result) &&
+        result.length === lines.length &&
+        result.every(
+          (text, i) => typeof text === "string" && (text.trim() || !lines[i]),
+        )
+      )
+        return result.map((text) => text.trim());
+      failure ??= new Error("Translation was incomplete.");
+    } catch (error) {
+      if (job.signal?.aborted) throw error;
+      failure ??= error;
+    }
+  }
+  throw failure;
 }

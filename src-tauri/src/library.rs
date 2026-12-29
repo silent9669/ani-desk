@@ -66,17 +66,20 @@ async fn reader_bytes(response: &mut reqwest::Response) -> Result<Vec<u8>> {
     }
     Ok(data)
 }
+pub async fn fetch(raw: &str) -> Result<Vec<u8>> {
+    let (url, client) = endpoint(raw).await?;
+    let mut response = client.get(url).send().await?;
+    ensure!(
+        response.status().is_success(),
+        "Source returned HTTP {}",
+        response.status().as_u16()
+    );
+    reader_bytes(&mut response).await
+}
 #[tauri::command]
 pub async fn read_feed(url: String) -> Result<String, String> {
     async fn read(raw: &str) -> Result<String> {
-        let (url, client) = endpoint(raw).await?;
-        let mut response = client.get(url).send().await?;
-        ensure!(
-            response.status().is_success(),
-            "Source returned HTTP {}",
-            response.status().as_u16()
-        );
-        Ok(String::from_utf8(reader_bytes(&mut response).await?)?)
+        Ok(String::from_utf8(fetch(raw).await?)?)
     }
     read(&url).await.map_err(|e| e.to_string())
 }

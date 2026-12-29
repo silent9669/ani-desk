@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Added
+- Internet Archive and NASA as film sources.
+- Caption size, position and background, shared by every source.
+- Auto-translate on Windows, Linux and the web through a LibreTranslate server.
+- On-device page translation in the manga reader on macOS 26 or later.
+- Windows look with Mica, Segoe UI and Fluent icons, and Linux look with the system font and icon theme.
+- Windows and Linux builds in CI.
+
+### Changed
+- Moved navigation to a bottom dock with the app icon.
+- Shortened Settings, Sources, Downloads and Search to their controls.
+
+### Fixed
+- Source chips no longer shrink when many sources are enabled.
+- Episode panels end above the navigation.
+- Ten-second skip buttons no longer look like previous and next track.
+
 ## [1.0.10] - 2026-07-18
 ### Added
 - Added MovieBox as a certified English provider with provider-first catalog search.

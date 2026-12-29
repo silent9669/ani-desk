@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "title": "ani-desk",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1100,
+        "minHeight": 720,
+        "theme": "Dark",
+        "transparent": true,
+        "windowEffects": { "effects": ["mica"] }
+      }
+    ]
+  }
+}
