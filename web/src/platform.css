@@ -19,6 +19,7 @@
   --rim: 0 0 0 1px #ffffff12, 0 2px 8px #0005;
   --glass-blur: none;
 }
+.platform-windows * { scrollbar-width: thin; scrollbar-color: #8a8a8a transparent; }
 :is(.platform-windows, .platform-linux) .edition-desktop :is(
   .app-navigation-items, .app-navigation-items > button, .home-command-center button:not(.home-feature-dots button),
   .library-page button:not(.catalog-card), .library-page :is(input, select, .import-file), .lib-segments,

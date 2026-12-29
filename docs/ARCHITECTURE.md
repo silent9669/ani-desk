@@ -15,7 +15,6 @@ playback provider as a separate catalog.
 | Icons | `lucide-react` | `web/src/App.tsx` |
 | Video | `hls.js` (HLS), `dashjs` (DASH), native `<video>` (MP4) | `web/src/App.tsx` |
 | Backend | Rust (Tauri v2) | `src-tauri/` |
-| Hosted Backend | Axum HTTP server, cookie sessions, admin-managed users | `server/` |
 | Core Library | `ani-desk-core` (providers, config, SQLite DB) | `src/` |
 | Desktop Shell | Tauri v2 IPC bridge | `src-tauri/src/main.rs` |
 | Playback Proxy | Axum media proxy on localhost | `src/player.rs`, `src-tauri/src/proxy.rs` |
