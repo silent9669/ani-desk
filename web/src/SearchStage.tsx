@@ -365,11 +365,3 @@ function catalogOnlyAnime(catalog: CatalogAnime): Anime {
     isFavorite: false,
   };
 }
-
-function providerStatusLabel(source: Source) {
-  if (source.status === "healthy") return "Healthy";
-  if (source.status === "degraded") return "Limited";
-  if (source.status === "unavailable" && source.verificationUrl) return "Verify";
-  if (source.status === "unavailable") return "Offline";
-  return "Checking";
-}

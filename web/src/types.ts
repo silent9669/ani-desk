@@ -76,22 +76,6 @@ export type AppError = {
   technical?: string | null;
 };
 
-export type SessionUser = {
-  id: string;
-  username: string;
-  role: "admin" | "user";
-  hosted: boolean;
-};
-
-export type ManagedUser = {
-  id: string;
-  username: string;
-  role: "admin" | "user";
-  enabled: boolean;
-  protected: boolean;
-  createdAt: string;
-};
-
 export type Anime = {
   id: string;
   catalogId?: number | null;

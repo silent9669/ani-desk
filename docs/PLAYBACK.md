@@ -7,7 +7,7 @@ This local macOS build uses [ani-desk 7c1afef](https://github.com/silent9669/ani
 1. Select **Search**, then **English** or **Vietnamese**. **All sources** searches the selected language in parallel. Choose a provider to see only its results. The AniList section can also match a show by catalog ID, alternate names and exact normalized titles.
 2. Select **Open** and an episode. If a source fails during resolution, the app looks for the same numbered episode through another source. A manually selected source goes first. The app skips ambiguous episode numbers.
 3. After a playback error, choose **Retry** for the current session or **Switch source** to look for another stream at the same playback position. The desktop **mpv** button opens the active local session in a separate window. Press **Next episode** or N to continue the series. Leave ani-desk running while mpv is using the session. Progress after the handoff is not synchronized back from mpv.
-4. The desktop bundle uses an existing mpv executable. It checks PATH and common Homebrew and macOS app locations. Set ANI_DESK_PLAYER to override detection. The browser edition uses its own built-in player and the HLS and DASH libraries.
+4. The desktop bundle uses an existing mpv executable. It checks PATH and common Homebrew and macOS app locations. Set ANI_DESK_PLAYER to override detection.
 
 ## Providers
 
@@ -58,7 +58,7 @@ On macOS 26 or later, use the translate menu in the reader to replace a page's t
 
  Escape closes the reader. **Continue reading** reopens the last chapter and page for MangaDex, a saved custom book or an imported CBZ. The reader remembers the fit and direction settings.
 
-In **Sources**, add a public HTTPS address for an extended M3U playlist or a JSON feed. You can also play a direct video URL. The desktop reader accepts up to 8 MiB of feed data. Browser builds require CORS from the source. Use trusted sources, since viewing a title requests its artwork and content directly. URLs are stored locally. Avoid including secrets in them.
+In **Sources**, add a public HTTPS address for an extended M3U playlist or a JSON feed. You can also play a direct video URL. The desktop reader accepts up to 8 MiB of feed data. Use trusted sources, since viewing a title requests its artwork and content directly. URLs are stored locally. Avoid including secrets in them.
 
 Example JSON with paths relative to the feed URL
 
@@ -76,8 +76,8 @@ Example JSON with paths relative to the feed URL
 
 ## Implementation
 
-- `src/availability.rs` contains the shared wire types, provider matching, alias selection, language ordering and health checks. Tauri and the hosted API both call this module.
-- `src/media.rs` maps HLS resources and DASH bases relative to the final URL after redirects. The two proxies keep separate session registries. The hosted server retains its account checks. Desktop resource URLs are random session-local identifiers. ASS and SRT captions become WebVTT text. ASS fonts, drawings and positioning are not reproduced.
+- `src/availability.rs` contains the shared wire types, provider matching, alias selection, language ordering and health checks.
+- `src/media.rs` maps HLS resources and DASH bases relative to the final URL after redirects. Desktop resource URLs are random session-local identifiers. ASS and SRT captions become WebVTT text. ASS fonts, drawings and positioning are not reproduced.
 - `web/src/sources.ts` handles grouping and episode resolution. `SearchStage.tsx` and `VideoPlayer.tsx` own the search and playback views.
 
 ## Reproduce the checks
@@ -96,4 +96,4 @@ npm run tauri -- build --bundles app --config '{"bundle":{"createUpdaterArtifact
 
 For the Apple Silicon CI job, install Xcode with the macOS 26 SDK, Node 24, Rust with Clippy and rustfmt, and the media tools above. Run `npm ci` and `scripts/macos-ci.sh`. The script builds the bundle and checks the signature, metadata, tests, synthetic media and startup. Run `target/translation-probe` separately to check the English to Vietnamese bridge on a Mac with both languages installed.
 
-The local Apple Silicon build is ad-hoc signed and has not been notarized by Apple. The hosted server was tested locally. No deployment is included.
+The local Apple Silicon build is ad-hoc signed and has not been notarized by Apple.

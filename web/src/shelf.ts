@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { isNativeRuntime } from "./api";
 import type { Bubble } from "./page-tools";
 import { defaultEngine, translateLines } from "./translate";
 import {
@@ -23,16 +22,7 @@ export function saveSetting(key: string, value: unknown) {
   localStorage.setItem("shelf:" + key, JSON.stringify(value));
 }
 export async function getText(url: string) {
-  if (isNativeRuntime())
-    return invoke<string>("read_feed", { url: httpsUrl(url) });
-  const response = await fetch(httpsUrl(url), {
-    credentials: "omit",
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!response.ok) throw new Error("HTTP " + response.status);
-  const text = await response.text();
-  if (text.length > 8 * 1024 * 1024) throw new Error("Feed is too large.");
-  return text;
+  return invoke<string>("read_feed", { url: httpsUrl(url) });
 }
 export async function getFeed(url: string) {
   return parseFeed(await getText(url), url);

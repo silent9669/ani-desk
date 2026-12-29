@@ -1,4 +1,4 @@
-//! Shared media handling for the Tauri loopback proxy and the hosted server.
+//! Shared media handling for the Tauri loopback proxy.
 //! Subtitle conversion adapted from ani-tui 5.4.0 (docs/ani-tui-LICENSE).
 use anyhow::{ensure, Result};
 use url::Url;

@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { isNativeRuntime } from "./api";
 import {
   firstComplete,
   translationEndpoint,
@@ -8,8 +7,7 @@ import {
 } from "./caption-tools";
 
 export type Engine = "auto" | "apple" | "online" | "server";
-export const hasApple = () =>
-  isNativeRuntime() && navigator.userAgent.includes("Mac");
+export const hasApple = () => navigator.userAgent.includes("Mac");
 export const engines = (): [Engine, string][] => [
   ...(hasApple()
     ? ([

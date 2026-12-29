@@ -40,7 +40,6 @@ import {
 import { bubbleBox, type Bubble } from "./page-tools";
 import { supports, type Group } from "./sources";
 import type { Source } from "./types";
-import { isNativeRuntime } from "./api";
 
 function message(err: unknown) {
   return err instanceof Error ? err.message : String(err);
@@ -83,7 +82,6 @@ export function SourceList({
   const [busy, setBusy] = useState(false);
   const [kind, setKind] = useState("feed");
   const [query, setQuery] = useState("");
-  const native = isNativeRuntime();
   const [group, setGroup] = useState<Group | "all">("all");
   const [ccOnly, setCcOnly] = useState(false);
   const filtered = sources.filter(
@@ -170,7 +168,7 @@ export function SourceList({
               <button className="lib-primary" disabled={busy}>
                 {kind === "feed" ? "Add" : "Play"}
               </button>
-              {native && kind === "video" && (
+              {kind === "video" && (
                 <button
                   type="button"
                   aria-label="Download video"
@@ -260,14 +258,12 @@ export function SourceList({
                       <Film />
                       {v.title}
                     </button>
-                    {native && (
-                      <button
+                    <button
                         aria-label={"Download " + v.title}
                         onClick={() => onVideo(v, true)}
                       >
                         <Download />
                       </button>
-                    )}
                   </div>
                 ))}
             </>
@@ -404,8 +400,7 @@ export function MangaLibrary({
   const views = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(() => readSetting("fitPage", true));
   const [failed, setFailed] = useState(false);
-  const canTranslate =
-    isNativeRuntime() && navigator.userAgent.includes("Mac");
+  const canTranslate = navigator.userAgent.includes("Mac");
   const [pageLanguage, setPageLanguage] = useState(() =>
     readSetting("pageTranslate", ""),
   );

@@ -75,8 +75,7 @@ spacing, route layout, provider state language, or brand placement.
 - Body measure: 45–70 characters for prose; task UI may be denser.
 - Display headings are roman. No italic headings.
 
-Fonts must be bundled with the app so the hosted edition does not depend on a
-third-party font CDN.
+Fonts must be bundled with the app, not loaded from a font CDN.
 
 ## Spacing
 
@@ -151,14 +150,6 @@ page scroll. Interactive targets are at least 44×44 px on touch layouts. Text
 buttons and primary navigation labels do not wrap. Image grids use
 `minmax(0, 1fr)`. Desktop-only hover behavior always has a touch equivalent.
 
-## Security and hosted-web contract
-
-- Hosted access stays authenticated and account data remains per-user.
-- Production cookies are Secure, HttpOnly, and SameSite-protected behind HTTPS.
-- The service is exposed through a TLS reverse proxy or private overlay network,
-  not by publishing its raw application port to the internet.
-- Provider credentials or changing protocol constants never enter frontend code.
-- Logs redact cookies, passwords, media tokens, and signed provider URLs.
 
 ## What screens must share
 

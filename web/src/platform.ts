@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { isNativeRuntime } from "./api";
 
 // Segoe Fluent Icons. Windows 10 has the same code points in Segoe MDL2 Assets.
 const fluent: Record<string, number> = {
@@ -57,7 +56,6 @@ export function setupPlatform() {
   root.toggle("platform-macos", agent.includes("mac"));
   root.toggle("platform-windows", windows);
   root.toggle("platform-linux", linux);
-  if (!isNativeRuntime()) return;
   if (windows) {
     applyIcons(fluentIcons());
     // Mica needs Windows 11. Older versions keep an opaque window.

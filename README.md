@@ -1,14 +1,12 @@
 <div align="center">
   <img src="logo_curved.png" width="112" alt="">
   <h1>ani-desk</h1>
-  <p>Watch films and anime with captions in your language, and read manga, on Mac, Windows, Linux and the web.</p>
+  <p>Watch films and anime with captions in your language, and read manga, on Mac, Windows and Linux.</p>
   <p>
     <a href="https://github.com/silent9669/ani-desk/releases/latest"><b>Download</b></a> ·
-    <a href="https://ani.dangphuc.me">Web app</a> ·
-    <a href="docs/PLAYBACK.md">Guide</a> ·
-    <a href="docs/HOMELAB_OPERATIONS.md">Self-hosting</a>
+    <a href="docs/PLAYBACK.md">Guide</a>
   </p>
-  <p><a href="https://github.com/silent9669/ani-desk/actions/workflows/ci.yml"><img src="https://github.com/silent9669/ani-desk/actions/workflows/ci.yml/badge.svg" alt="CI status"></a> <a href="https://github.com/silent9669/ani-desk/actions/workflows/desktop.yml"><img src="https://github.com/silent9669/ani-desk/actions/workflows/desktop.yml/badge.svg" alt="Desktop build status"></a></p>
+  <p><a href="https://github.com/silent9669/ani-desk/actions/workflows/build.yml"><img src="https://github.com/silent9669/ani-desk/actions/workflows/build.yml/badge.svg" alt="Build status"></a></p>
 </div>
 
 ![Home on macOS with a featured show, a trending row and the navigation dock at the bottom](docs/screenshots/home.jpg)
@@ -20,9 +18,8 @@
 | macOS 15 or later, Apple Silicon | `brew install --cask silent9669/ani-desk/ani-desk`, or the [DMG](https://github.com/silent9669/ani-desk/releases/latest) |
 | Windows | `.exe` or `.msi` from [Releases](https://github.com/silent9669/ani-desk/releases/latest) |
 | Linux | AppImage, `.deb` or `.rpm` from [Releases](https://github.com/silent9669/ani-desk/releases/latest) |
-| Browser | [ani.dangphuc.me](https://ani.dangphuc.me), with an account from the server administrator |
 
-Releases can be older than this page. For the newest build, open a passing [Desktop run](https://github.com/silent9669/ani-desk/actions/workflows/desktop.yml) and download it from **Artifacts**. CI builds are not notarized or code signed.
+Releases can be older than this page. For the newest build, open a passing [Build run](https://github.com/silent9669/ani-desk/actions/workflows/build.yml) and download it from **Artifacts**. These builds are not notarized or code signed.
 
 If macOS says the app is damaged, run `xattr -cr /Applications/ani-desk.app`.
 
@@ -98,7 +95,7 @@ pip install -r tests/e2e/requirements.txt && playwright install chromium
 pytest tests/e2e/test_app.py
 ```
 
-On a Mac, `scripts/macos-ci.sh` runs the full release check. For offline HLS and DASH, install `ffmpeg`, `yt-dlp` and `mpv`.
+CI checks the code and builds, launches and photographs the app on all three systems. The browser tests above run only on your machine, so run them after changing a screen. On a Mac, `scripts/macos-ci.sh` runs the full release check. For offline HLS and DASH, install `ffmpeg`, `yt-dlp` and `mpv`.
 
 ## Credits
 
