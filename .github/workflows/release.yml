@@ -279,93 +279,11 @@ jobs:
             (.platforms["darwin-x86_64"] == null)
           ' latest.json
 
-  publish-homebrew-cask:
-    name: Publish Homebrew cask
+  homebrew:
+    name: Homebrew
     needs: [validate, verify-release-assets]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          path: ani-desk
-          persist-credentials: false
-
-      - uses: actions/checkout@v7
-        with:
-          repository: silent9669/homebrew-ani-desk
-          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          path: homebrew-ani-desk
-
-      - name: Download release artifacts
-        uses: actions/download-artifact@v8
-        with:
-          path: ani-desk/release-artifacts
-          merge-multiple: true
-
-      - name: Generate cask from release artifacts
-        working-directory: ani-desk
-        run: |
-          ruby scripts/generate-homebrew-cask.rb \
-            "${{ needs.validate.outputs.tag }}" \
-            "../homebrew-ani-desk/Casks/ani-desk.rb"
-
-      - name: Sync tap support files
-        run: |
-          mkdir -p homebrew-ani-desk/.github/workflows
-          cp ani-desk/packaging/homebrew-tap/README.md homebrew-ani-desk/README.md
-          cp ani-desk/packaging/homebrew-tap/.github/workflows/brew-test-bot.yml \
-            homebrew-ani-desk/.github/workflows/brew-test-bot.yml
-
-      - name: Commit and push cask update
-        id: tap_update
-        working-directory: homebrew-ani-desk
-        env:
-          TAG: ${{ needs.validate.outputs.tag }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/ani-desk.rb README.md .github/workflows/brew-test-bot.yml
-          if git diff --cached --quiet; then
-            echo "Homebrew cask is already up to date."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git commit -m "Update ani-desk to ${TAG} [skip ci]"
-          git push
-          echo "changed=true" >> "$GITHUB_OUTPUT"
-
-      - name: Trigger tap release validation
-        env:
-          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: |
-          set -euo pipefail
-          started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          gh workflow run brew-test-bot.yml \
-            --repo silent9669/homebrew-ani-desk \
-            --ref main \
-            -f full_validation=true
-
-          run_id=""
-          for _ in $(seq 1 30); do
-            run_id="$(
-              gh run list \
-                --repo silent9669/homebrew-ani-desk \
-                --workflow "Brew Test Bot" \
-                --event workflow_dispatch \
-                --branch main \
-                --limit 10 \
-                --json databaseId,createdAt \
-                --jq "[.[] | select(.createdAt >= \"${started_at}\")] | .[0].databaseId // empty"
-            )"
-            if [ -n "$run_id" ]; then
-              break
-            fi
-            sleep 5
-          done
-
-          if [ -z "$run_id" ]; then
-            echo "Could not find the triggered tap validation run." >&2
-            exit 1
-          fi
-
-          gh run watch "$run_id" --repo silent9669/homebrew-ani-desk --exit-status --interval 15
+    uses: ./.github/workflows/homebrew.yml
+    with:
+      tag: ${{ needs.validate.outputs.tag }}
+    secrets:
+      HOMEBREW_TAP_KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
