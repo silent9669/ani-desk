@@ -1551,13 +1551,12 @@ function HomeDashboard({
           />
         </AnimatePresence>
         <div className="home-feature-veil" aria-hidden="true" />
-        <AnimatePresence mode="wait" initial={false}>
+        {/* Swap at once, so the title and button never wait for an exit animation. */}
           <motion.div
             key={`copy:${featured.id}`}
             className="home-feature-copy"
-            initial={{ opacity: 0 }}
+            initial={{ opacity: 0.35 }}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
             transition={{ duration: shouldReduceMotion ? 0.15 : 0.28 }}
           >
             {current ? (
@@ -1588,7 +1587,6 @@ function HomeDashboard({
               <><h1>ani-desk</h1><button className="primary" onClick={onOpenSearch}><Search size={18} /> Search</button></>
             )}
           </motion.div>
-        </AnimatePresence>
         {session.hosted && (
           <div className="hosted-controls">
             {onShowAdmin && <button onClick={onShowAdmin}><ShieldCheck size={16} /> Users</button>}
