@@ -1,0 +1,45 @@
+# Runs after each release. Start it by hand to publish a release again.
+name: Homebrew
+
+on:
+  workflow_call:
+    inputs:
+      tag: { type: string, required: true }
+    secrets:
+      HOMEBREW_TAP_KEY: { required: true }
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Published release tag, such as v1.0.0", type: string, required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  cask:
+    name: Update cask
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # A deploy key that can write only to the tap. It does not expire.
+      - uses: actions/checkout@v7
+        with:
+          repository: silent9669/homebrew-ani-desk
+          ssh-key: ${{ secrets.HOMEBREW_TAP_KEY }}
+          path: tap
+      - run: ruby scripts/generate-homebrew-cask.rb "$TAG" tap/Casks/ani-desk.rb
+      - run: |
+          cp packaging/homebrew-tap/README.md tap/README.md
+          mkdir -p tap/.github/workflows
+          cp packaging/homebrew-tap/.github/workflows/brew-test-bot.yml tap/.github/workflows/
+      - name: Push to the tap, which then checks and installs the cask
+        working-directory: tap
+        run: |
+          git add -A
+          git diff --cached --quiet && { echo "Already up to date."; exit 0; }
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Update ani-desk to $TAG"
+          git push
