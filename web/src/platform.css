@@ -1,0 +1,47 @@
+/* Each system keeps its own type, shapes and materials. */
+.platform-windows {
+  --font-body-system: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --color-accent: #60cdff;
+  --radius-sheet: 8px;
+  --radius-card: 8px;
+  --radius-input: 4px;
+  --lens: #2c2c2cd9;
+  --rim: inset 0 0 0 1px #ffffff14, 0 8px 16px #00000042;
+  --glass-blur: blur(30px) saturate(125%);
+}
+.platform-linux {
+  --font-body-system: "Adwaita Sans", Cantarell, "Ubuntu Sans", Ubuntu, "Noto Sans", sans-serif;
+  --color-accent: #78aeed;
+  --radius-sheet: 12px;
+  --radius-card: 12px;
+  --radius-input: 9px;
+  --lens: #2e2e32;
+  --rim: 0 0 0 1px #ffffff12, 0 2px 8px #0005;
+  --glass-blur: none;
+}
+.platform-windows * { scrollbar-width: thin; scrollbar-color: #8a8a8a transparent; }
+:is(.platform-windows, .platform-linux) .edition-desktop :is(
+  .app-navigation-items, .app-navigation-items > button, .home-command-center button:not(.home-feature-dots button),
+  .library-page button:not(.catalog-card), .library-page :is(input, select, .import-file), .lib-segments,
+  .search-input-shell, .language-switch, .language-switch button, .provider-chip, .detail-actions button
+) { border-radius: var(--radius-input); }
+:is(.platform-windows, .platform-linux) .edition-desktop .app-navigation-items { border-radius: var(--radius-sheet); }
+.platform-windows .edition-desktop .app-navigation-items > button.active { background: #ffffff14; }
+.platform-windows .edition-desktop .app-navigation-items > button.active::after {
+  content: "";
+  display: block;
+  position: absolute;
+  bottom: 1px;
+  left: calc(50% - 8px);
+  width: 16px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--color-accent);
+}
+.platform-linux .edition-desktop .app-navigation-items > button.active { background: #ffffff1a; }
+
+/* Mica shows the desktop tint through the window, so only the canvas is clear. */
+.mica:not([data-theme=oled]) { --color-paper: #202020; --color-paper-2: #2b2b2b; --color-paper-3: #383838; }
+.mica, .mica body, .mica #root, .mica .edition-desktop { background: transparent; }
+.mica .edition-desktop > main { background: color-mix(in srgb, var(--color-paper) 72%, transparent); }
+.mica .edition-desktop :is(.catalog-browser, .catalog-browser-header, .downloads-header, .page-title-row) { background: transparent; }

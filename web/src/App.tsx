@@ -3,7 +3,10 @@ import { MangaLibrary, SourceList } from "./Library";
 import type { Video } from "./feeds";
 import { invoke } from "@tauri-apps/api/core";
 import { EmptyPanel, IconButton, LOGO_SRC, plainDescription, showLogoFallback } from "./components";
+import { Intro, introPending } from "./Intro";
 import { SearchStage } from "./SearchStage";
+import { Setup } from "./Setup";
+import { readSetting, saveSetting } from "./shelf";
 import { VideoPlayer, formatTime } from "./VideoPlayer";
 import { sourcesForGroup, supports, resolveEpisode, type Group } from "./sources";
 import {
@@ -21,25 +24,20 @@ import {
   House,
   Bookmark,
   LayoutGrid,
-  Clapperboard,
   Loader2,
-  LogOut,
   Pause,
   Play,
   Plus,
   Search,
-  Settings2,
-  ShieldCheck,
+  Settings,
   SlidersHorizontal,
   Star,
   Trash2,
-  UserPlus,
-  Users,
   X,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { animeKey, api, favoriteToAnime } from "./api";
 import { episodeLabel, episodeTitleDetail } from "./episode-label";
@@ -54,11 +52,9 @@ import type {
   Episode,
   EpisodeDownloadState,
   Favorite,
-  ManagedUser,
   PlayerContext,
   ProviderAvailability,
   Source,
-  SessionUser,
   WatchHistory,
 } from "./types";
 import {
@@ -73,11 +69,13 @@ const THEME_STORAGE_KEY = "ani-desk:theme";
 const APP_SCALE_STORAGE_KEY = "ani-desk:scale";
 const APP_FONT_STORAGE_KEY = "ani-desk:font";
 const EPISODE_RANGE_SIZE = 50;
-type Route = "home" | "my-list" | "continue" | "downloads" | "admin" | "search" | "detail" | "catalog" | "settings" | "manga" | "sources";
+type Route = "home" | "my-list" | "continue" | "downloads" | "search" | "detail" | "catalog" | "settings" | "manga" | "sources";
 const toolbarRoutes: Route[] = ["home", "catalog", "my-list", "downloads", "manga", "sources", "search", "settings"];
 type AppTheme = "obsidian" | "oled" | "system";
 type AppScale = "compact" | "comfortable" | "large";
 type AppFont = "manrope" | "noto" | "system";
+const themes: Array<[AppTheme, string]> = [["obsidian", "Graphite"], ["oled", "Black"], ["system", "High contrast"]];
+const scales: Array<[AppScale, string]> = [["compact", "Compact"], ["comfortable", "Comfortable"], ["large", "Large"]];
 type ShelfSort = "recent" | "title" | "provider";
 type HomeFeatureSlide = {
   id: string;
@@ -88,8 +86,6 @@ type HomeFeatureSlide = {
 };
 
 function App() {
-  const [session, setSession] = useState<SessionUser | null | undefined>(undefined);
-  const [authError, setAuthError] = useState<string | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [selectedSource, setSelectedSource] = useState<Source | null>(null);
   const [query, setQuery] = useState("");
@@ -98,7 +94,10 @@ function App() {
   const [catalogSelection, setCatalogSelection] = useState<CatalogAnime | null>(null);
   const [availability, setAvailability] = useState<ProviderAvailability[]>([]);
   const [catalogSearchError, setCatalogSearchError] = useState<AppError | null>(null);
-  const [languageGroup, setLanguageGroup] = useState<"english" | "vietnamese">("english");
+  const [languageGroup, setLanguageGroup] = useState<Group>(() => readSetting<Group>("language", "english") === "vietnamese" ? "vietnamese" : "english");
+  const [intro, setIntro] = useState(introPending);
+  const endIntro = useCallback(() => setIntro(false), []);
+  const [setup, setSetup] = useState(() => !readSetting("setup", false));
   const [discovery, setDiscovery] = useState<DiscoveryCatalog | null>(null);
   const [searchSelection, setSearchSelection] = useState<Anime | null>(null);
   const [selectedAnime, setSelectedAnime] = useState<Anime | null>(null);
@@ -162,14 +161,6 @@ function App() {
   }, [bootstrapping]);
 
   useEffect(() => {
-    const userAgent = navigator.userAgent.toLowerCase();
-    const root = document.documentElement;
-    root.classList.toggle("platform-macos", userAgent.includes("mac"));
-    root.classList.toggle("platform-windows", userAgent.includes("win"));
-    root.classList.toggle("platform-linux", userAgent.includes("linux"));
-  }, []);
-
-  useEffect(() => {
     if (route !== "search" || catalogSelection) return;
     catalogSearchGenerationRef.current++;
     availabilityGenerationRef.current++;
@@ -206,9 +197,6 @@ function App() {
 
   async function bootstrap() {
     try {
-      const currentSession = await api.getSession();
-      setSession(currentSession);
-      if (!currentSession) return;
       const [sourceList, history, favorites, downloadLibrary] = await Promise.all([
         api.listSources(),
         api.getContinueWatching(200),
@@ -224,6 +212,8 @@ function App() {
       setContinueWatching(history);
       setMyList(favorites);
       setDownloads(downloadLibrary);
+      // People who already use the app keep their settings.
+      if (history.length || favorites.length) finishSetup();
       void api.listProviderHealth().then((health) => {
         setSources(health);
         setSelectedSource((current) => health.find((source) => source.name === current?.name) ?? health[0] ?? null);
@@ -232,12 +222,20 @@ function App() {
         setDiscovery(catalog);
       }).catch((err) => setError(toAppError(err, "catalog")));
     } catch (err) {
-      const appError = toAppError(err, "bootstrap");
-      setError(appError);
-      setAuthError(appError.message);
+      setError(toAppError(err, "bootstrap"));
     } finally {
       setBootstrapping(false);
     }
+  }
+
+  function finishSetup() {
+    saveSetting("setup", true);
+    setSetup(false);
+  }
+
+  function changeLanguage(group: Group) {
+    saveSetting("language", group);
+    setLanguageGroup(group);
   }
 
   async function refreshShelfData() {
@@ -251,32 +249,6 @@ function App() {
 
   async function refreshDownloads() {
     setDownloads(await api.listDownloads(500));
-  }
-
-  async function signIn(username: string, password: string) {
-    setAuthError(null);
-    setBootstrapping(true);
-    try {
-      await api.login(username, password);
-      await bootstrap();
-    } catch (err) {
-      setAuthError(toAppError(err, "login").message);
-      setBootstrapping(false);
-    }
-  }
-
-  async function signOut() {
-    try {
-      await api.logout();
-    } finally {
-      setSession(null);
-      setRoute("home");
-      setRouteStack([]);
-      setSources([]);
-      setContinueWatching([]);
-      setMyList([]);
-      setDownloads([]);
-    }
   }
 
   async function checkAppUpdates() {
@@ -534,7 +506,7 @@ function App() {
 
   function selectSearchLanguage(group: Group) {
     if (languageGroup === group) return;
-    setLanguageGroup(group);
+    changeLanguage(group);
     const nextSource = firstSearchableSource(sources, group);
     if (nextSource) selectSource(nextSource);
   }
@@ -890,17 +862,19 @@ function App() {
   const selectedAnimeIsFavorite = selectedAnime
     ? selectedAnime.isFavorite || myList.some((item) => item.animeId === animeKey(selectedAnime.provider, selectedAnime.id))
     : false;
+  const nextEpisode = player?.episodes.reduce<Episode | undefined>((next, item) =>
+    item.number > player.episode.number && (!next || item.number < next.number) ? item : next, undefined);
   const resumeHistory = selectedAnime ? findHistoryForAnime(selectedAnime, continueWatching) : undefined;
 
   useEffect(() => {
     if (!isTauriRuntime() || !navigator.userAgent.includes("Mac")) return;
-    const hidden = !!player || reading || !session || bootstrapping;
+    const hidden = !!player || reading || bootstrapping || intro || setup;
     void invoke("sync_toolbar", { index: toolbarRoutes.indexOf(route), hidden, downloads: downloads.length })
       .catch(() => document.documentElement.classList.remove("native-toolbar"));
-  }, [route, !!player, !!session, bootstrapping, downloads.length, reading]);
+  }, [route, !!player, bootstrapping, downloads.length, reading, intro, setup]);
 
   useEffect(() => {
-    if (!session || player || bootstrapping) return;
+    if (player || bootstrapping || intro || setup) return;
     function openRoute(next: Route) {
       if (next === route) {
         if (route === "search") document.querySelector<HTMLInputElement>(".search-input-shell input")?.focus();
@@ -918,7 +892,7 @@ function App() {
       const key = event.key.toLowerCase();
       const next = key === "f" ? "search" : key === "," ? "settings" :
         /^[1-6]$/.test(key) ? toolbarRoutes[Number(key)-1] : undefined;
-      if (!next || (session?.hosted && next === "downloads")) return;
+      if (!next) return;
       event.preventDefault();
       openRoute(next);
     }
@@ -928,25 +902,30 @@ function App() {
       window.removeEventListener("ani-navigate", handleNavigation);
       window.removeEventListener("keydown", handleKey);
     };
-  }, [route, session, !!player, bootstrapping]);
+  }, [route, !!player, bootstrapping, intro, setup]);
 
   useEffect(() => {
     document.querySelector(".app-shell")?.scrollTo({top: 0});
   }, [route]);
 
-  if (bootstrapping) {
-    return <BootSplash />;
+  if (intro || bootstrapping) {
+    return <Intro onDone={intro ? endIntro : undefined} />;
   }
 
-  if (!session) {
-    return <LoginScreen error={authError ?? error?.message ?? null} onLogin={signIn} />;
+  if (setup) {
+    return <Setup language={languageGroup} onLanguage={changeLanguage}
+      themes={themes} theme={theme} onTheme={setTheme}
+      scales={scales} scale={appScale} onScale={setAppScale} onDone={finishSetup} />;
   }
 
   return (
-    <div className={`app-shell route-${route} ${session.hosted ? "edition-web" : "edition-desktop"}`}>
+    <div className={`app-shell route-${route} edition-desktop`}>
+      {!player && !reading && <div className="window-drag" data-tauri-drag-region="" />}
+      {!player && !reading && <button className="app-navigation-brand" onClick={() => navigate("home")} aria-label="ani-desk home">
+        <i className="brand-mark"><img src={LOGO_SRC} alt="" /></i>ani-desk
+      </button>}
       {!player && !reading && <AppNavigation
         route={route}
-        hosted={session.hosted}
         downloadCount={downloads.length}
         onNavigate={navigate}
       />}
@@ -975,9 +954,6 @@ function App() {
               onResumeHistory={(item) => void openHistoryItem(item)}
               onShowHistory={continueWatching.length ? () => navigate("continue") : undefined}
               onShowMyList={() => navigate("my-list")}
-              session={session}
-              onShowAdmin={session.hosted && session.role === "admin" ? () => navigate("admin") : undefined}
-              onSignOut={session.hosted ? () => void signOut() : undefined}
               myList={myList}
               onToggleFavorite={toggleMyList}
               onRemoveHistory={(item) => void removeHistoryItem(item)}
@@ -1027,10 +1003,6 @@ function App() {
           />
         )}
 
-        {route === "admin" && session.hosted && session.role === "admin" && (
-          <AdminPage key="admin" currentUser={session} onBack={goBack} />
-        )}
-
         {route === "settings" && (
           <SettingsPage
             key="settings"
@@ -1041,6 +1013,7 @@ function App() {
             onThemeChange={setTheme}
             onScaleChange={setAppScale}
             onFontChange={setAppFont}
+            onSetup={() => setSetup(true)}
           />
         )}
 
@@ -1123,6 +1096,10 @@ function App() {
             language={languageGroup}
             pending={pending}
             onSwitch={(position) => playEpisode(player.anime, player.episode, position, true)}
+            onNext={nextEpisode ? () => {
+              attempted.current = new Set();
+              return playEpisode(player.anime, nextEpisode, 0, true);
+            } : undefined}
             context={player}
             onClose={() => {
               cancelPlayback();
@@ -1138,12 +1115,10 @@ function App() {
 
 function AppNavigation({
   route,
-  hosted,
   downloadCount,
   onNavigate,
 }: {
   route: Route;
-  hosted: boolean;
   downloadCount: number;
   onNavigate: (route: Route) => void;
 }) {
@@ -1151,17 +1126,14 @@ function AppNavigation({
     { route: "home", label: "Home", icon: <House size={17} /> },
     { route: "catalog", label: "Browse", icon: <LayoutGrid size={17} /> },
     { route: "my-list", label: "My List", icon: <Bookmark size={17} /> },
-    ...(!hosted ? [{ route: "downloads" as Route, label: "Downloads", icon: <Download size={17} />, badge: downloadCount }] : []),
+    { route: "downloads", label: "Downloads", icon: <Download size={17} />, badge: downloadCount },
     { route:"manga",label:"Manga",icon:<BookOpen size={17}/> },
     { route:"sources",label:"Sources",icon:<Layers size={17}/> },
     { route: "search", label: "Search", icon: <Search size={19} /> },
-    { route: "settings", label: "Settings", icon: <Settings2 size={19} /> },
+    { route: "settings", label: "Settings", icon: <Settings size={19} /> },
   ];
   return (
-    <nav className="app-navigation" aria-label="Primary navigation" data-tauri-drag-region="">
-      <button className="app-navigation-brand" onClick={() => onNavigate("home")} aria-label="ani-desk home">
-        <Clapperboard size={24} strokeWidth={2.3} /><span>ani-desk</span>
-      </button>
+    <nav className="app-navigation" aria-label="Primary navigation">
       <div className="app-navigation-items">
         {items.map((item) => (
           <button key={item.route} className={route === item.route ? "active" : ""}
@@ -1185,6 +1157,7 @@ function SettingsPage({
   onThemeChange,
   onScaleChange,
   onFontChange,
+  onSetup,
 }: {
   theme: AppTheme;
   appScale: AppScale;
@@ -1193,171 +1166,38 @@ function SettingsPage({
   onThemeChange: (theme: AppTheme) => void;
   onScaleChange: (scale: AppScale) => void;
   onFontChange: (font: AppFont) => void;
+  onSetup: () => void;
 }) {
-  const themes: Array<{ id: AppTheme; name: string; description: string }> = [
-    { id: "obsidian", name: "Graphite", description: "Soft charcoal with cool highlights." },
-    { id: "oled", name: "OLED Theatre", description: "Deeper surfaces for dark rooms and phones." },
-    { id: "system", name: "Device Contrast", description: "Follows the device contrast preference." },
-  ];
-  const scales: Array<{ id: AppScale; name: string; description: string }> = [
-    { id: "compact", name: "Compact", description: "More titles and controls on a 16-inch display." },
-    { id: "comfortable", name: "Comfortable", description: "Balanced spacing for everyday viewing." },
-    { id: "large", name: "Large", description: "Larger text and touch targets for shared screens." },
-  ];
-  const fonts: Array<{ id: AppFont; name: string; description: string }> = [
-    { id: "manrope", name: "Manrope", description: "Modern interface face with Vietnamese support." },
-    { id: "noto", name: "Noto Sans", description: "Highly legible Vietnamese and multilingual text." },
-    { id: "system", name: "System", description: "Uses the native font on macOS, iPhone, or browser." },
-  ];
+  const fonts: Array<[AppFont, string]> = [["system", "System"], ["manrope", "Manrope"], ["noto", "Noto Sans"]];
+  function choices<T extends string>(label: string, options: Array<[T, string]>, value: T, onChange: (value: T) => void) {
+    return (
+      <section className="settings-edit-card">
+        <h2>{label}</h2>
+        <div className="appearance-options" role="radiogroup" aria-label={label}>
+          {options.map(([id, name]) => (
+            <button key={id} role="radio" aria-checked={value === id} className={value === id ? "active" : ""} onClick={() => onChange(id)}>
+              <strong>{name}</strong>
+              {value === id ? <Check size={17} /> : null}
+            </button>
+          ))}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="settings-page">
       <header className="settings-header">
         <IconButton label="Back" onClick={onBack}><ArrowLeft size={21} /></IconButton>
-        <div>
-          <p>Appearance</p>
-          <h1>Settings</h1>
-          <span>Customize how ani-desk looks on this device.</span>
-        </div>
+        <h1>Settings</h1>
+        <button className="settings-setup" onClick={onSetup}>Run setup</button>
       </header>
-
       <div className="settings-edit-grid">
-        <section className="settings-edit-card settings-theme-card">
-          <div className="settings-section-heading">
-            <div><h2>Theme</h2><p>Choose a background for your library.</p></div>
-          </div>
-          <div className="theme-options" role="radiogroup" aria-label="Application theme">
-            {themes.map((option) => (
-              <button key={option.id} role="radio" aria-checked={theme === option.id} aria-label={`${option.name}. ${option.description}`} title={option.description} className={theme === option.id ? "active" : ""} onClick={() => onThemeChange(option.id)}>
-                <i className={`theme-swatch theme-swatch-${option.id}`} />
-                <span><strong>{option.name}</strong><small>{option.description}</small></span>
-                {theme === option.id ? <Check size={17} /> : null}
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <section className="settings-edit-card">
-          <div className="settings-section-heading">
-            <div><h2>Interface size</h2><p>Balance information density with comfortable touch targets.</p></div>
-          </div>
-          <div className="appearance-options" role="radiogroup" aria-label="Interface size">
-            {scales.map((option) => (
-              <button key={option.id} role="radio" aria-checked={appScale === option.id} className={appScale === option.id ? "active" : ""} onClick={() => onScaleChange(option.id)}>
-                <span><strong>{option.name}</strong><small>{option.description}</small></span>
-                {appScale === option.id ? <Check size={17} /> : null}
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <section className="settings-edit-card">
-          <div className="settings-section-heading">
-            <div><h2>Reading font</h2><p>All choices support Vietnamese titles and interface text.</p></div>
-          </div>
-          <div className="appearance-options" role="radiogroup" aria-label="Reading font">
-            {fonts.map((option) => (
-              <button key={option.id} role="radio" aria-checked={appFont === option.id} className={appFont === option.id ? "active" : ""} onClick={() => onFontChange(option.id)}>
-                <span><strong>{option.name}</strong><small>{option.description}</small></span>
-                {appFont === option.id ? <Check size={17} /> : null}
-              </button>
-            ))}
-          </div>
-        </section>
+        {choices("Theme", themes, theme, onThemeChange)}
+        {choices("Size", scales, appScale, onScaleChange)}
+        {choices("Font", fonts, appFont, onFontChange)}
       </div>
     </section>
-  );
-}
-
-function LoginScreen({
-  error,
-  onLogin,
-}: {
-  error: string | null;
-  onLogin: (username: string, password: string) => Promise<void>;
-}) {
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-
-  return (
-    <main className="login-screen">
-      <div className="login-ambient" />
-      <section className="login-showcase" aria-label="ani-desk family theatre">
-        <div className="login-showcase-brand">
-          <img src={LOGO_SRC} alt="" />
-          <span>ani-desk</span>
-        </div>
-        <div className="login-showcase-copy">
-          <p>Private family theatre</p>
-          <h1>Pick a source.<br />Keep your place.</h1>
-          <span>One watchlist for your family, with provider-specific search and episode progress on every signed-in device.</span>
-        </div>
-        <dl className="login-showcase-facts">
-          <div><dt>Catalogs</dt><dd>Provider-first</dd></div>
-          <div><dt>Access</dt><dd>Family accounts</dd></div>
-          <div><dt>Playback</dt><dd>Desktop + web</dd></div>
-        </dl>
-      </section>
-      <motion.section
-        className="login-card"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.22 }}
-      >
-        <div className="login-brand">
-          <img src={LOGO_SRC} alt="ani-desk" />
-          <div><span>ani-desk</span><small>Signed-in family access</small></div>
-        </div>
-        <div className="login-copy">
-          <p className="eyebrow">Private watch space</p>
-          <h2>Sign in</h2>
-          <p>Use the account created by your family administrator.</p>
-        </div>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!username.trim() || !password || submitting) return;
-            setSubmitting(true);
-            void onLogin(username.trim(), password).finally(() => setSubmitting(false));
-          }}
-        >
-          <label>
-            <span>Username</span>
-            <input autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={username} onChange={(event) => setUsername(event.target.value)} autoFocus />
-          </label>
-          <label>
-            <span>Password</span>
-            <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
-          </label>
-          {error && <p className="login-error"><AlertTriangle size={16} /> {error}</p>}
-          <button className="primary" disabled={submitting || !username.trim() || !password}>
-            {submitting ? <Loader2 className="spin" size={18} /> : <ChevronRight size={18} />}
-            {submitting ? "Signing in…" : "Sign in"}
-          </button>
-        </form>
-        <small className="login-footnote">Accounts are created by your ani-desk administrator.</small>
-      </motion.section>
-    </main>
-  );
-}
-
-function BootSplash() {
-  return (
-    <div className="boot-screen">
-      <motion.div
-        className="boot-brand"
-        initial={{ opacity: 0, scale: 0.9, rotate: -2 }}
-        animate={{ opacity: 1, scale: [0.9, 1.03, 1], rotate: 0 }}
-        transition={{ duration: 1.1, ease: "easeOut" }}
-      ><Clapperboard size={46} />ani-desk</motion.div>
-      <motion.div
-        className="boot-progress"
-        initial={{ scaleX: 0 }}
-        animate={{ scaleX: 1 }}
-        transition={{ duration: 1.4, ease: "easeInOut", repeat: Infinity, repeatType: "reverse" }}
-      />
-    </div>
   );
 }
 
@@ -1471,9 +1311,6 @@ function HomeDashboard({
   onResumeHistory,
   onShowHistory,
   onShowMyList,
-  session,
-  onShowAdmin,
-  onSignOut,
   myList,
   onToggleFavorite,
   onRemoveHistory,
@@ -1489,9 +1326,6 @@ function HomeDashboard({
   onResumeHistory: (item: WatchHistory) => void;
   onShowHistory?: () => void;
   onShowMyList: () => void;
-  session: SessionUser;
-  onShowAdmin?: () => void;
-  onSignOut?: () => void;
   myList: Favorite[];
   onToggleFavorite: (anime: Anime) => void;
   onRemoveHistory: (item: WatchHistory) => void;
@@ -1585,13 +1419,12 @@ function HomeDashboard({
           />
         </AnimatePresence>
         <div className="home-feature-veil" aria-hidden="true" />
-        <AnimatePresence mode="wait" initial={false}>
+        {/* Swap at once, so the title and button never wait for an exit animation. */}
           <motion.div
             key={`copy:${featured.id}`}
             className="home-feature-copy"
-            initial={{ opacity: 0 }}
+            initial={{ opacity: 0.35 }}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
             transition={{ duration: shouldReduceMotion ? 0.15 : 0.28 }}
           >
             {current ? (
@@ -1622,13 +1455,6 @@ function HomeDashboard({
               <><h1>ani-desk</h1><button className="primary" onClick={onOpenSearch}><Search size={18} /> Search</button></>
             )}
           </motion.div>
-        </AnimatePresence>
-        {session.hosted && (
-          <div className="hosted-controls">
-            {onShowAdmin && <button onClick={onShowAdmin}><ShieldCheck size={16} /> Users</button>}
-            {onSignOut && <button onClick={onSignOut}><LogOut size={16} /> Sign out {session.username}</button>}
-          </div>
-        )}
         {featureSlides.length > 1 ? (
           <div className="home-feature-controls" aria-label="Featured title controls">
             <button onClick={showPreviousFeature} aria-label="Previous featured title"><ChevronLeft size={17} /></button>
@@ -2109,11 +1935,7 @@ function DownloadsPage({
         <IconButton label="Back" onClick={onBack}>
           <ArrowLeft size={21} />
         </IconButton>
-        <div>
-          <p className="eyebrow">Offline library</p>
-          <h1>Downloads</h1>
-          <p>Episodes saved on this device, ready without opening a provider again.</p>
-        </div>
+        <h1>Downloads</h1>
         <button className="downloads-refresh" onClick={onRefresh}>
           <HardDrive size={17} /> Refresh library
         </button>
@@ -2157,7 +1979,7 @@ function DownloadsPage({
 
       <section className="download-section completed-downloads">
         <div className="download-section-heading">
-          <div><p className="eyebrow">Local episodes</p><h2>Completed</h2></div>
+          <h2>Completed</h2>
           <span>{downloads.length}</span>
         </div>
         {downloads.length ? (
@@ -2206,141 +2028,6 @@ function DownloadsPage({
         )}
       </section>
     </section>
-  );
-}
-
-function AdminPage({ currentUser, onBack }: { currentUser: SessionUser; onBack: () => void }) {
-  const [users, setUsers] = useState<ManagedUser[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState<string | null>(null);
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [role, setRole] = useState("user");
-  const [creating, setCreating] = useState(false);
-
-  async function loadUsers() {
-    setLoading(true);
-    try {
-      setUsers(await api.listUsers());
-      setMessage(null);
-    } catch (err) {
-      setMessage(toAppError(err, "admin-users").message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => { void loadUsers(); }, []);
-
-  async function createAccount(event: FormEvent) {
-    event.preventDefault();
-    if (creating) return;
-    setCreating(true);
-    setMessage(null);
-    try {
-      await api.createUser({ username: username.trim(), password, role });
-      setUsername("");
-      setPassword("");
-      setRole("user");
-      await loadUsers();
-    } catch (err) {
-      setMessage(toAppError(err, "admin-users").message);
-    } finally {
-      setCreating(false);
-    }
-  }
-
-  return (
-    <section className="admin-page">
-      <header className="admin-header">
-        <IconButton label="Back" onClick={onBack}><ArrowLeft size={21} /></IconButton>
-        <div><p className="eyebrow">Administrator</p><h1>People & access</h1><p>Create accounts and control who can use this ani-desk web space.</p></div>
-        <div className="admin-current-user"><ShieldCheck size={17} /><span>{currentUser.username}</span><small>Administrator</small></div>
-      </header>
-
-      <div className="admin-layout">
-        <form className="admin-create-card" onSubmit={(event) => void createAccount(event)}>
-          <div className="admin-card-heading"><div><p className="eyebrow">New account</p><h2>Invite a viewer</h2></div><UserPlus size={22} /></div>
-          <label><span>Username</span><input value={username} onChange={(event) => setUsername(event.target.value)} minLength={3} maxLength={40} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
-          <label><span>Temporary password</span><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={10} autoComplete="new-password" /></label>
-          <label><span>Access level</span><select value={role} onChange={(event) => setRole(event.target.value)}><option value="user">Viewer</option><option value="admin">Administrator</option></select></label>
-          <button className="primary" disabled={creating || username.trim().length < 3 || password.length < 10}>{creating ? <Loader2 className="spin" size={17} /> : <UserPlus size={17} />}{creating ? "Creating…" : "Create account"}</button>
-          <small>Passwords are hashed before storage. The password cannot be viewed again after creation.</small>
-        </form>
-
-        <section className="admin-users-card">
-          <div className="admin-card-heading"><div><p className="eyebrow">Directory</p><h2>{users.length} account{users.length === 1 ? "" : "s"}</h2></div><Users size={22} /></div>
-          {message && <p className="admin-message"><AlertTriangle size={16} />{message}</p>}
-          {loading ? <div className="admin-loading"><Loader2 className="spin" /> Loading accounts…</div> : (
-            <div className="admin-user-list">
-              {users.map((user) => <AdminUserRow key={user.id} user={user} isCurrent={user.id === currentUser.id} onSaved={loadUsers} onError={setMessage} />)}
-            </div>
-          )}
-        </section>
-      </div>
-    </section>
-  );
-}
-
-function AdminUserRow({
-  user,
-  isCurrent,
-  onSaved,
-  onError,
-}: {
-  user: ManagedUser;
-  isCurrent: boolean;
-  onSaved: () => Promise<void>;
-  onError: (message: string | null) => void;
-}) {
-  const [username, setUsername] = useState(user.username);
-  const [role, setRole] = useState(user.role);
-  const [password, setPassword] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const dirty = username.trim() !== user.username || role !== user.role || password.length > 0;
-
-  return (
-    <article className={`admin-user-row${user.enabled ? "" : " disabled"}${user.protected ? " protected" : ""}`}>
-      <div className="admin-user-avatar">{user.username.slice(0, 2).toUpperCase()}</div>
-      <label className="admin-user-name">
-        <span className="sr-only">Username</span>
-        <input className="admin-username" value={username} disabled={user.protected} minLength={3} maxLength={40} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(event) => setUsername(event.target.value)} aria-label={`Username for ${user.username}`} />
-        <small>{user.protected ? "Protected administrator account" : isCurrent ? "Current session" : `Created ${formatDownloadDate(user.createdAt)}`}</small>
-      </label>
-      <select value={role} disabled={user.protected || isCurrent} onChange={(event) => setRole(event.target.value as "admin" | "user")} aria-label={`Role for ${user.username}`}><option value="user">Viewer</option><option value="admin">Admin</option></select>
-      <button
-        type="button"
-        className="admin-delete"
-        disabled={user.protected || isCurrent || deleting || saving}
-        onClick={() => {
-          setDeleting(true);
-          onError(null);
-          void api.deleteUser(user.id)
-            .then(onSaved)
-            .catch((err) => onError(toAppError(err, "admin-users").message))
-            .finally(() => setDeleting(false));
-        }}
-      >
-        {deleting ? <Loader2 className="spin" size={16} /> : user.protected || isCurrent ? <ShieldCheck size={16} /> : <Trash2 size={16} />}
-        {deleting ? "Deleting…" : user.protected ? "Protected" : isCurrent ? "Current" : "Delete"}
-      </button>
-      <input className="admin-reset-password" type="password" value={password} disabled={user.protected} onChange={(event) => setPassword(event.target.value)} placeholder={user.protected ? "Managed by server configuration" : "New password (optional)"} minLength={10} autoComplete="new-password" aria-label={`New password for ${user.username}`} />
-      <button
-        className="admin-save"
-        disabled={user.protected || !dirty || saving || username.trim().length < 3 || (password.length > 0 && password.length < 10)}
-        onClick={() => {
-          setSaving(true);
-          onError(null);
-          void api.updateUser(user.id, { username: username.trim(), enabled: user.enabled, role, password: password || undefined })
-            .then(() => { setPassword(""); return onSaved(); })
-            .catch((err) => onError(toAppError(err, "admin-users").message))
-            .finally(() => setSaving(false));
-        }}
-      >
-        {saving ? <Loader2 className="spin" size={16} /> : <Check size={16} />} Save
-      </button>
-    </article>
   );
 }
 
@@ -2675,7 +2362,6 @@ function DetailPage({
                 <span>Range {activeRangeLabel} / {episodes.length} total</span>
               </div>
               <div className="episode-heading-actions">
-                <strong>{visibleEpisodes.length} shown</strong>
               </div>
             </div>
             <div className="mobile-episode-range">
@@ -2771,7 +2457,7 @@ function DetailPage({
                         </span>
                         <span className="episode-row-copy">
                           <strong>Episode {episode.number}</strong>
-                          <small>{episodeTitleDetail(episode.title, episode.number) || "Ready to play"}</small>
+                          {episodeTitleDetail(episode.title, episode.number) && <small>{episodeTitleDetail(episode.title, episode.number)}</small>}
                         </span>
                         {isResume && <span className="episode-resume-pill">Resume</span>}
                         <button

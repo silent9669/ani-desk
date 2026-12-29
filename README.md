@@ -1,95 +1,106 @@
 <div align="center">
-  <img src="logo_curved.png" width="88" alt="">
+  <img src="logo_curved.png" width="112" alt="">
   <h1>ani-desk</h1>
-  <p>Find an episode, watch with English or Vietnamese captions, and pick up a manga where you left off.</p>
+  <p>Watch films and anime with captions in your language, and read manga, on Mac, Windows and Linux.</p>
   <p>
-    <a href="https://github.com/silent9669/ani-desk/actions/workflows/ci.yml"><img src="https://github.com/silent9669/ani-desk/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-    <a href="https://github.com/silent9669/ani-desk/releases/latest">Downloads</a> ·
-    <a href="https://ani.dangphuc.me">Web app</a> ·
-    <a href="docs/PLAYBACK.md">Playback guide</a> ·
-    <a href="docs/HOMELAB_OPERATIONS.md">Self-hosting</a>
+    <a href="https://github.com/silent9669/ani-desk/releases/latest"><b>Download</b></a> ·
+    <a href="docs/PLAYBACK.md">Guide</a>
   </p>
+  <p><a href="https://github.com/silent9669/ani-desk/actions/workflows/build.yml"><img src="https://github.com/silent9669/ani-desk/actions/workflows/build.yml/badge.svg" alt="Build status"></a></p>
 </div>
 
-![Home with a featured film, watch options and a row of trending titles](docs/screenshots/home.jpg)
+![Home on macOS with a featured show, a trending row and the navigation dock at the bottom](docs/screenshots/home.jpg)
 
-## Get started
+## Install
 
-| Platform | Installation |
+| System | How |
 | --- | --- |
-| macOS | Download the [DMG](https://github.com/silent9669/ani-desk/releases/latest) or run `brew install --cask silent9669/ani-desk/ani-desk`. |
-| Windows | Open the `.msi` or `.exe` from [Releases](https://github.com/silent9669/ani-desk/releases/latest). |
-| Linux | Choose an AppImage, Debian or RPM package from [Releases](https://github.com/silent9669/ani-desk/releases/latest). |
-| Browser | Sign in to [ani.dangphuc.me](https://ani.dangphuc.me) with an account from the server administrator. |
+| macOS 15 or later, Apple Silicon | `brew install --cask silent9669/ani-desk/ani-desk`, or the [DMG](https://github.com/silent9669/ani-desk/releases/latest) |
+| Windows | `.exe` or `.msi` from [Releases](https://github.com/silent9669/ani-desk/releases/latest) |
+| Linux | AppImage, `.deb` or `.rpm` from [Releases](https://github.com/silent9669/ani-desk/releases/latest) |
 
-Published packages can lag behind this branch. To try the latest Apple Silicon build, open a successful [CI run](https://github.com/silent9669/ani-desk/actions/workflows/ci.yml) and download **ani-desk-macOS-arm64** under **Artifacts**. Extract the artifact, verify the inner ZIP with `shasum -a 256 -c ani-desk-macOS-arm64.zip.sha256`, then open that ZIP. CI builds are ad-hoc signed and have no Apple notarization.
+Releases can be older than this page. For the newest build, open a passing [Build run](https://github.com/silent9669/ani-desk/actions/workflows/build.yml) and download it from **Artifacts**. These builds are not notarized or code signed.
 
-## Watch with subtitles
+If macOS says the app is damaged, run `xattr -cr /Applications/ani-desk.app`.
 
-1. Choose **Watch options** on a title or open **Sources**. Filter by **Engsub** or **Vietsub**. **CC tracks** narrows the list to providers that can supply separate subtitles. Track availability varies by episode.
-2. Open an episode and select **CC**. Pick a track or import an SRT or WebVTT file. On macOS 26 or later, choose **Auto-translate → Tiếng Việt** or **English**. The player uses matching dialogue first and translates another recognized track when needed.
-3. Leave **Keep original text** enabled for two lines. To change providers after a playback error, choose **Switch source**. The player looks for the same episode number and keeps your position.
+The first launch asks for your language, caption style and theme. Run it again from **Settings → Run setup**.
 
-| Filter providers | Read both languages |
+## Watch
+
+![Player showing an English caption with its Vietnamese translation, next to the subtitle settings](docs/screenshots/captions.jpg)
+
+- **Search every source at once**, or pick one. If a source fails, ani-desk looks for the same episode on another.
+- **Translate captions while you watch.** Open the caption menu and set **Auto-translate** once. ani-desk uses an existing track in your language when there is one.
+- **Place captions where you can read them.** Change the size and background, or move them to the top when the picture already has subtitles at the bottom.
+- **Next episode** is in the player, or press N.
+- **Download** episodes on desktop and watch them offline.
+
+On a Mac, translation runs on the device when Apple's language packs are installed. Otherwise caption text goes to Google, then MyMemory. You can choose a different engine, including your own LibreTranslate server. Text from downloaded videos and imported books stays on your computer. The [guide](docs/PLAYBACK.md#downloads-and-captions) lists where each engine sends text.
+
+## Read
+
+![Manga reader with two speech bubbles translated into Vietnamese](docs/screenshots/reader.jpg)
+
+- Browse **MangaDex**, import **CBZ** or ZIP files, or add your own collection.
+- Pick up at the last page you read, left to right or right to left.
+- On macOS 26 or later, **translate pages** into Vietnamese or English. Text is found on the device. Hand-drawn lettering can be missed.
+
+## Sources
+
+| | |
 | --- | --- |
-| ![Sources filtered to Vietsub providers with separate caption support](docs/screenshots/providers.png) | ![Player with an English cue, Vietnamese translation and CC controls](docs/screenshots/captions.png) |
+| Films and documentaries | Internet Archive, NASA, Blender, PeerTube, Wikimedia Commons, MovieBox |
+| Anime, English | Miruro, AniZone, AllAnime, AnimeGG |
+| Vietnamese | AnimeHay, VSMov, KKPhim, OPhim (off by default) |
+| Your own | M3U playlists, JSON feeds and direct video links |
 
-Apple Translation runs on the Mac. Download both languages in **System Settings → General → Language & Region → Translation Languages** before going offline. Choosing LibreTranslate and starting a manual translation sends caption text to the server you enter. Offline files allow only on-device or localhost translation. Speech and subtitles embedded in the picture cannot be translated.
+Internet Archive results are limited to curated film collections with a public domain or Creative Commons license. ani-desk hosts no media. Third-party sources change without notice, and you are responsible for having the right to watch what you open.
 
-**Offline video** · On desktop, download an episode and open **Downloads** to play it. Keep the files in `~/Downloads/ani-desk` together with their caption sidecars. For HLS remuxing, DASH downloads and optional external playback on macOS, install `brew install ffmpeg yt-dlp mpv`. Browser downloads use the browser’s download manager.
+## Looks at home on each system
 
-## Read manga
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Navigation | AppKit Liquid Glass (macOS 26) | Fluent style | Adwaita style |
+| Icons | SF Symbols | Segoe Fluent Icons | Your icon theme |
+| Type | SF Pro | Segoe UI | Adwaita Sans or your system font |
+| Window | Native title bar | Mica (Windows 11) | GTK |
 
-![Manga library with seven local CBZ books and a shortcut to resume on page five](docs/screenshots/library.png)
+The three share one interface and one Rust core. Windows and Linux use web controls styled to match, not WinUI or GTK widgets.
 
-In **Manga**, choose **MangaDex** and a chapter language, import a CBZ or ZIP for offline reading, or add a [custom collection](docs/PLAYBACK.md#manga-and-custom-sources) in **Sources**. Saving an online title bookmarks it. Its pages still need a connection.
+## Shortcuts
 
-Use **Continue reading** to reopen your last chapter and page. Click the left or right side to turn the page. Click the middle or press **H** to hide the controls. The reader remembers fit and reading direction. Imported books are stored in the app or browser profile, so keep your original archives before clearing that data.
+Use ⌘ on a Mac and Ctrl elsewhere.
 
-<sub>Screenshots show the shared UI in Chromium with a test profile, sample provider states, AniList catalog artwork, an illustrative caption response and original CBZ covers. On macOS 26 and later, builds made with the macOS 26 SDK or newer use native AppKit Liquid Glass navigation and system SF Symbols.</sub>
-
-## Keyboard shortcuts
-
-| Action | macOS |
+| | |
 | --- | --- |
-| Home, Browse, My List, Downloads, Manga, Sources | ⌘1 through ⌘6 |
-| Search or Settings | ⌘F or ⌘, |
-| Play or pause, seek ten seconds | Space, ← or → |
-| Mute or toggle fullscreen | M or F |
-| Turn a page, hide reader controls | ← or →, H |
-| Close the active panel, player or reader | Esc |
+| ⌘1 to ⌘6 | Home, Browse, My List, Downloads, Manga, Sources |
+| ⌘F, ⌘, | Search, Settings |
+| Space, ←, →, N | Play or pause, back 10 s, forward 10 s, next episode |
+| M, F, Esc | Mute, full screen, close |
+| ←, →, H | Turn the page, hide the reader controls |
 
-## Build and test
+## Build
 
-Use Node.js 24, npm and stable Rust. The native Apple Silicon check also needs Xcode with the macOS 26 SDK or newer, rustfmt, Clippy and the media tools above.
+You need Node.js 24 and stable Rust. A Mac also needs Xcode with the macOS 26 SDK. Linux needs the [Tauri packages](https://tauri.app/start/prerequisites/#linux).
 
 ```sh
 npm ci
-npm run build
-node --test tests/*.test.mjs
-cargo test --locked -p ani-desk-core -p ani-desk-server
+npm run tauri -- dev
 ```
-
-For a local Mac debug build, run `./script/build_and_run.sh --verify`. It stops an existing ani-desk process, builds a debug app and checks that it stays open. For the CI build, run `scripts/macos-ci.sh`. The bundle is written to `target/release/bundle/macos/ani-desk.app` unless you set `CARGO_TARGET_DIR`.
-
-| CI job | What it checks |
-| --- | --- |
-| macOS | Build, ARM64 architecture, signature, startup, translation bridge, media decoding, offline playback and the extracted ZIP. |
-| Quality and hosted API | Metadata, screenshot links, frontend tests, Rust formatting, Clippy, server tests and authenticated library operations. |
-| Browser | Desktop and mobile flows in Chromium. Failed tests retain screenshots and traces for five days. |
-| Container | Deployment scripts, Compose configuration and the packaged web client and server. |
-| Dependencies | npm and Rust dependency advisories. |
-
-To rerun individual Mac phases, use `scripts/macos-ci.sh verify launch` after a build. To run browser tests in a Python virtual environment, install the test dependencies and Chromium first.
 
 ```sh
-python -m pip install -r tests/e2e/requirements.txt
-python -m playwright install chromium
-pytest tests/e2e/test_app.py -q
+node --test tests/*.test.mjs
+cargo test --workspace --locked
+pip install -r tests/e2e/requirements.txt && playwright install chromium
+pytest tests/e2e/test_app.py
 ```
 
-[CI](.github/workflows/ci.yml) runs for pull requests and pushes to `master`, and can be started manually. Live provider probes are [separate checks](docs/PLAYBACK.md#reproduce-the-checks) because availability changes. The [release workflow](.github/workflows/release.yml) handles publishing.
+CI checks the code and builds, launches and photographs the app on all three systems. The browser tests above run only on your machine, so run them after changing a screen. On a Mac, `scripts/macos-ci.sh` runs the full release check. For offline HLS and DASH, install `ffmpeg`, `yt-dlp` and `mpv`.
 
-## Credits and license
+## Credits
 
-ani-desk uses [AniList](https://anilist.co/) catalog data and adapts provider code from [ani-tui](https://github.com/silent9669/ani-tui). See the [ani-tui notice](docs/ani-tui-LICENSE) and [MIT license](LICENSE). Artwork belongs to its respective owners.
+Catalog data comes from [AniList](https://anilist.co/). Some source code is adapted from [ani-tui](https://github.com/silent9669/ani-tui) under its [MIT notice](docs/ani-tui-LICENSE).
+
+Screenshots show *Sintel* © Blender Foundation and *Pepper&Carrot* by David Revoy, both CC BY, and AniList artwork that belongs to its owners.
+
+[MIT license](LICENSE)

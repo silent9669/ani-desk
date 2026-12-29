@@ -21,7 +21,7 @@
         "fullscreen": false,
         "decorations": true,
         "titleBarStyle": "Overlay",
-        "trafficLightPosition": { "x": 20, "y": 30 },
+        "trafficLightPosition": { "x": 20, "y": 35 },
         "hiddenTitle": true,
         "acceptFirstMouse": true,
         "theme": "Dark"
@@ -47,8 +47,8 @@
       "icons/icon.ico"
     ],
     "category": "Entertainment",
-    "shortDescription": "Anime streaming desktop app",
-    "longDescription": "ani-desk is a Netflix-inspired desktop interface for searching and watching anime from multiple sources.",
+    "shortDescription": "Watch films and anime, read manga",
+    "longDescription": "ani-desk finds films and anime across many sources, translates captions, and reads manga.",
     "macOS": {
       "signingIdentity": "-",
       "minimumSystemVersion": "15.0",

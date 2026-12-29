@@ -2,10 +2,9 @@
 
 ## Overview
 
-`ani-desk` is a private anime client with two delivery targets that share one
-React interface and one Rust core: a Tauri v2 desktop application and an
-authenticated hosted web service for a small family. Both use AniList for
-discovery and query each playback provider as a separate catalog.
+`ani-desk` is a desktop app for macOS, Windows and Linux: a React interface in a
+Tauri v2 shell over one Rust core. It uses AniList for discovery and queries each
+playback provider as a separate catalog.
 
 ## Stack
 
@@ -16,10 +15,9 @@ discovery and query each playback provider as a separate catalog.
 | Icons | `lucide-react` | `web/src/App.tsx` |
 | Video | `hls.js` (HLS), `dashjs` (DASH), native `<video>` (MP4) | `web/src/App.tsx` |
 | Backend | Rust (Tauri v2) | `src-tauri/` |
-| Hosted Backend | Axum HTTP server, cookie sessions, admin-managed users | `server/` |
 | Core Library | `ani-desk-core` (providers, config, SQLite DB) | `src/` |
 | Desktop Shell | Tauri v2 IPC bridge | `src-tauri/src/main.rs` |
-| Playback Proxy | Axum media proxy for desktop and authenticated hosted routes | `src/player.rs`, `server/` |
+| Playback Proxy | Axum media proxy on localhost | `src/player.rs`, `src-tauri/src/proxy.rs` |
 
 ## Code Layout
 
@@ -50,11 +48,6 @@ src-tauri/
 ├── capabilities/    # Tauri v2 capability permissions
 └── icons/
 
-server/
-└── src/main.rs      # Hosted HTTP API, auth/session boundary, static web delivery
-
-compose.yaml         # Loopback-only homelab container service
-Dockerfile           # Reproducible web + Rust server image
 tokens.css           # Shared Hallmark design tokens and theme variants
 
 packaging/
@@ -109,10 +102,8 @@ Plus overlays:
 - **framer-motion**: Used for page transitions, card hover, shared search transition, and player enter/exit.
 - **Availability controls**: Search separates English and Vietnamese choices, shows direct provider results before AniList catalog matches, and enables only providers that can play the selected title.
 - **Episode ranges**: For long-running shows (500+ episodes), episodes are chunked into ranges of 50.
-- **Playback proxy**: Desktop playback binds locally. Hosted playback rewrites HLS/DASH manifests to opaque, user-bound proxy routes so provider headers and upstream media URLs stay server-side.
+- **Playback proxy**: Playback binds to localhost. HLS and DASH manifests are rewritten so provider headers stay in Rust.
 - **Provider certification**: AllAnime remains visible/default and supports manual recovery when changing request crypto or Cloudflare blocks direct access. AnimeGG and MovieBox are certified English fallbacks; KKPhim and OPhim are certified Vietnamese providers. Retired duplicate/broken adapters are excluded from the active registry.
-- **Private hosted boundary**: The web server requires a signed HttpOnly session for application APIs, keeps provider requests server-side, and is intended to sit behind HTTPS on a reverse proxy or private overlay network.
-- **One-repository delivery**: Desktop bundles and the homelab container are independent build targets in this repository so provider, UI, and database behavior do not drift.
 - **Signed updates**: Tauri updater checks GitHub `latest.json`, prompts in-app, installs signed updater artifacts, and relaunches.
 
 ## Verification Commands

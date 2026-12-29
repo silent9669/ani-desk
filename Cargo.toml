@@ -8,7 +8,7 @@ license = "MIT"
 repository = "https://github.com/silent9669/ani-desk"
 
 [workspace]
-members = ["src-tauri", "server"]
+members = ["src-tauri"]
 resolver = "2"
 
 [lib]

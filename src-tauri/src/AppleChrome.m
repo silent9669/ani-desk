@@ -16,10 +16,10 @@ static void installSymbols(WKWebView *web) {
         @"play":@"play.fill", @"pause":@"pause.fill", @"arrow-left":@"chevron.left",
         @"chevron-left":@"chevron.left", @"chevron-right":@"chevron.right",
         @"bookmark":@"bookmark", @"star":@"bookmark", @"plus":@"plus", @"check":@"checkmark",
-        @"search":@"magnifyingglass", @"settings-2":@"gearshape",
+        @"search":@"magnifyingglass", @"settings":@"gearshape",
         @"download":@"arrow.down.circle", @"trash-2":@"trash", @"film":@"film",
         @"volume-2":@"speaker.wave.2.fill", @"volume-x":@"speaker.slash.fill",
-        @"skip-back":@"gobackward.10", @"skip-forward":@"goforward.10",
+        @"rotate-ccw":@"gobackward.10", @"rotate-cw":@"goforward.10", @"skip-forward":@"forward.end.fill",
         @"maximize-2":@"arrow.up.left.and.arrow.down.right", @"picture-in-picture-2":@"pip.enter",
         @"x":@"xmark", @"folder-open":@"folder", @"clock":@"clock",
         @"sliders-horizontal":@"slider.horizontal.3", @"hard-drive":@"internaldrive",
@@ -27,7 +27,9 @@ static void installSymbols(WKWebView *web) {
         @"book-open":@"book", @"heart":@"heart", @"layers":@"square.stack.3d.up",
         @"file-plus-2":@"doc.badge.plus", @"external-link":@"arrow.up.right",
         @"layout-grid":@"square.grid.2x2", @"house":@"house", @"arrow-right":@"arrow.right",
-        @"bookmark-filled":@"bookmark.fill", @"clapperboard":@"play.rectangle.on.rectangle.fill"
+        @"bookmark-filled":@"bookmark.fill", @"captions":@"captions.bubble", @"languages":@"translate",
+        @"log-out":@"rectangle.portrait.and.arrow.right", @"shield-check":@"checkmark.shield",
+        @"user-plus":@"person.badge.plus", @"users":@"person.2"
     };
     NSMutableString *rules = [NSMutableString string];
     for (NSString *key in symbols) {
@@ -76,7 +78,7 @@ API_AVAILABLE(macos(26.0))
     NSView *host = self.web.superview;
     [host addSubview:glass positioned:NSWindowAbove relativeTo:self.web];
     [NSLayoutConstraint activateConstraints:@[
-        [glass.topAnchor constraintEqualToAnchor:self.web.topAnchor constant:14],
+        [glass.bottomAnchor constraintEqualToAnchor:self.web.bottomAnchor constant:-22],
         [glass.widthAnchor constraintEqualToConstant:width],
         [glass.heightAnchor constraintEqualToConstant:46]
     ]];

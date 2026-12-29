@@ -250,7 +250,6 @@ def test_t1_search_idle_banner_and_suggestion(mocked_page):
     welcome = mocked_page.locator(".search-welcome")
     expect(welcome).to_be_visible()
     expect(welcome).to_contain_text("Search all sources")
-    expect(welcome).to_contain_text("Your query stays in place")
     welcome.get_by_role("button", name="One Piece").click()
     expect(mocked_page.locator(".search-input-shell input")).to_have_value("One Piece")
     mocked_page.wait_for_selector(".search-result")
@@ -271,152 +270,33 @@ def test_t1_search_provider_chips(mocked_page):
     assert spacing_ok is True
 
 
-def test_t1_hosted_login_desktop_layout(hosted_page):
-    expect(hosted_page.locator(".login-showcase")).to_be_visible()
-    expect(hosted_page.locator(".login-card")).to_be_visible()
-    expect(hosted_page.get_by_role("heading", name="Sign in")).to_be_visible()
-    metrics = hosted_page.evaluate("""() => ({
-        viewport: window.innerWidth,
-        page: document.documentElement.scrollWidth,
-        showcase: document.querySelector('.login-showcase').getBoundingClientRect().width,
-        card: document.querySelector('.login-card').getBoundingClientRect().width,
-    })""")
-    assert metrics["viewport"] == 1440
-    assert metrics["page"] <= metrics["viewport"]
-    assert metrics["showcase"] > metrics["card"]
-    unexpected_console_errors = [
-        message for message in hosted_page.ani_console_errors
-        if "401 (Unauthorized)" not in message
-    ]
-    assert unexpected_console_errors == []
-    assert hosted_page.ani_page_errors == []
 
 
-def test_t1_mobile_hosted_login_settings_theme_and_logout(mobile_hosted_page):
-    expect(mobile_hosted_page.locator(".login-screen")).to_be_visible()
-    mobile_hosted_page.get_by_label("Username").fill("family-admin")
-    mobile_hosted_page.get_by_label("Password").fill("family-password")
-    mobile_hosted_page.get_by_role("button", name="Sign in").click()
-
-    expect(mobile_hosted_page.locator(".home-command-center")).to_be_visible()
-    mobile_hosted_page.ani_console_errors.clear()
-    mobile_hosted_page.locator(".app-navigation-items button:has-text('Settings')").click()
-    expect(mobile_hosted_page.locator(".settings-page")).to_be_visible()
-    expect(mobile_hosted_page.locator(".provider-setting")).to_have_count(0)
-    expect(mobile_hosted_page.locator(".settings-edit-card")).to_have_count(3)
-    expect(mobile_hosted_page.get_by_text("Family access", exact=True)).to_have_count(0)
-
-    mobile_hosted_page.get_by_role("radio", name="OLED Theatre. Deeper surfaces for dark rooms and phones.").click()
-    expect(mobile_hosted_page.get_by_role("radio", name="OLED Theatre. Deeper surfaces for dark rooms and phones.")).to_have_attribute("aria-checked", "true")
-    assert mobile_hosted_page.locator("html").get_attribute("data-theme") == "oled"
-
-    metrics = mobile_hosted_page.evaluate("""() => ({
-        viewport: window.innerWidth,
-        page: document.documentElement.scrollWidth,
-        settings: document.querySelector('.settings-page').getBoundingClientRect().width,
-    })""")
-    assert metrics["viewport"] == 390
-    assert metrics["page"] <= metrics["viewport"]
-    assert metrics["settings"] <= metrics["viewport"]
-
-    mobile_hosted_page.locator(".app-shell").evaluate("node => node.scrollTo(0, node.scrollHeight)")
-    mobile_hosted_page.wait_for_timeout(250)
-    bottom_metrics = mobile_hosted_page.evaluate("""() => {
-        const navigation = document.querySelector('.app-navigation').getBoundingClientRect();
-        const lastPanel = document.querySelector('.settings-edit-card:last-child').getBoundingClientRect();
-        return {
-            navigationBottom: navigation.bottom, viewport: window.innerHeight,
-            lastPanelBottom: lastPanel.bottom,
-        };
-    }""")
-    assert bottom_metrics["navigationBottom"] < bottom_metrics["lastPanelBottom"] <= bottom_metrics["viewport"]
-
-    mobile_hosted_page.locator(".app-navigation-items button:has-text('Home')").click()
-    mobile_hosted_page.get_by_role("button", name="Sign out family-admin").click()
-    expect(mobile_hosted_page.get_by_role("heading", name="Sign in")).to_be_visible()
-    assert mobile_hosted_page.ani_console_errors == []
-    assert mobile_hosted_page.ani_page_errors == []
-
-
-def test_t1_hosted_admin_creates_user_and_resets_password(hosted_page):
-    hosted_page.get_by_label("Username").fill("family-admin")
-    hosted_page.get_by_label("Password").fill("family-password")
-    hosted_page.get_by_role("button", name="Sign in").click()
-
-    expect(hosted_page.locator(".home-command-center")).to_be_visible()
-    hosted_page.get_by_role("button", name="Users", exact=True).click()
-    expect(hosted_page.get_by_role("heading", name="People & access")).to_be_visible()
-    expect(hosted_page.locator(".admin-user-row")).to_have_count(1)
-
-    create_form = hosted_page.locator(".admin-create-card")
-    create_form.get_by_label("Username").fill("family-viewer")
-    create_form.get_by_label("Temporary password").fill("Viewer-Password-2026")
-    create_form.get_by_label("Access level").select_option("user")
-    create_form.get_by_role("button", name="Create account").click()
-
-    expect(hosted_page.locator(".admin-user-row")).to_have_count(2)
-    viewer_row = hosted_page.locator(".admin-user-row").filter(
-        has=hosted_page.get_by_label("Username for family-viewer")
-    )
-    expect(viewer_row).to_be_visible()
-    viewer_row.get_by_label("New password for family-viewer").fill("Viewer-New-Password-2026")
-    viewer_row.get_by_role("button", name="Save").click()
-    expect(viewer_row.get_by_label("New password for family-viewer")).to_have_value("")
-
-    requests = hosted_page.ani_hosted_state["requests"]
-    assert requests[0]["method"] == "POST"
-    assert requests[0]["request_marker"] == "1"
-    assert requests[-1]["method"] == "PUT"
-    assert requests[-1]["request_marker"] == "1"
-    assert requests[-1]["body"]["password"] == "Viewer-New-Password-2026"
-
-    desktop_metrics = hosted_page.evaluate("""() => ({
-        viewport: window.innerWidth,
-        page: document.documentElement.scrollWidth,
-        admin: document.querySelector('.admin-page').getBoundingClientRect(),
-        save: document.querySelector('.admin-user-row:last-child > button').getBoundingClientRect(),
-    })""")
-    assert desktop_metrics["page"] <= desktop_metrics["viewport"]
-    assert desktop_metrics["admin"]["right"] <= desktop_metrics["viewport"]
-    assert desktop_metrics["save"]["right"] <= desktop_metrics["viewport"]
-
-    hosted_page.set_viewport_size({"width": 390, "height": 844})
-    hosted_page.wait_for_timeout(250)
-    metrics = hosted_page.evaluate("""() => ({
-        viewport: window.innerWidth,
-        page: document.documentElement.scrollWidth,
-        admin: document.querySelector('.admin-page').getBoundingClientRect().width,
-    })""")
-    assert metrics["page"] <= metrics["viewport"]
-    assert metrics["admin"] <= metrics["viewport"]
-    assert hosted_page.ani_page_errors == []
 
 def test_t1_narrow_mobile_search_scrolls_without_overlap(mobile_mocked_page):
     mobile_mocked_page.set_viewport_size({"width": 330, "height": 715})
     mobile_mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
     expect(mobile_mocked_page.locator(".search-welcome")).to_be_visible()
     expect(mobile_mocked_page.locator(".search-suggestions")).to_be_visible()
-    expect(mobile_mocked_page.locator(".search-welcome-provider")).to_be_visible()
     mobile_mocked_page.wait_for_timeout(600)
 
     metrics = mobile_mocked_page.evaluate("""() => {
         const shell = document.querySelector('.app-shell.route-search');
         const suggestions = document.querySelector('.search-suggestions');
-        const provider = document.querySelector('.search-welcome-provider');
         return {
             viewport: window.innerWidth,
             page: document.documentElement.scrollWidth,
             shellClientHeight: shell?.clientHeight ?? 0,
             shellScrollHeight: shell?.scrollHeight ?? 0,
             suggestionsBottom: suggestions?.getBoundingClientRect().bottom ?? 0,
-            providerTop: provider?.getBoundingClientRect().top ?? 0,
+            navigationTop: document.querySelector('.app-navigation-items').getBoundingClientRect().top,
         };
     }""")
 
     assert metrics["viewport"] == 330
     assert metrics["page"] <= metrics["viewport"]
     assert metrics["shellScrollHeight"] >= metrics["shellClientHeight"]
-    assert metrics["suggestionsBottom"] <= metrics["providerTop"]
+    assert metrics["suggestionsBottom"] <= metrics["navigationTop"]
 
 def test_t1_search_results_pane(mocked_page):
     mocked_page.locator(".app-navigation-items button[aria-label=Search]").click()
@@ -491,20 +371,19 @@ def test_t1_episode_page_open(mocked_page):
     expect(mocked_page.locator(".episode-list-panel")).to_be_visible()
     expect(mocked_page.locator(".detail-info-panel")).to_be_visible()
     geometry = mocked_page.evaluate("""() => {
-        const navigation = document.querySelector('.app-navigation').getBoundingClientRect();
+        const navigation = document.querySelector('.app-navigation-items').getBoundingClientRect();
         const range = document.querySelector('.episode-range-panel').getBoundingClientRect();
-        const back = document.querySelector('.detail-back-button').getBoundingClientRect();
         const detail = document.querySelector('.detail-chooser-grid').getBoundingClientRect();
         return {
-            navigationBottom: navigation.bottom,
+            navigationTop: navigation.top,
             rangeTop: range.top,
-            backTop: back.top,
+            rangeBottom: range.bottom,
             detailRight: detail.right,
             viewport: window.innerWidth,
         };
     }""")
-    assert geometry["rangeTop"] >= geometry["navigationBottom"] + 8
-    assert geometry["backTop"] >= geometry["navigationBottom"]
+    assert geometry["rangeTop"] >= 8
+    assert geometry["rangeBottom"] <= geometry["navigationTop"]
     assert geometry["detailRight"] <= geometry["viewport"]
 
 def test_t1_episode_list_visibility(mocked_page):
@@ -910,7 +789,6 @@ def test_t2_episode_page_no_episodes(mocked_page):
     }""")
     mocked_page.locator(".detail-actions button.primary").click()
     mocked_page.wait_for_timeout(500)
-    expect(mocked_page.locator(".episode-panel")).to_contain_text("0 shown")
     expect(mocked_page.locator(".episode-list-shell")).to_contain_text("No playable episodes are currently available from AllAnime.")
     expect(mocked_page.locator(".detail-info-panel .preview-meta")).to_contain_text("0 playable")
     unavailable = mocked_page.locator(".detail-info-panel .detail-actions button").filter(has_text="Unavailable")
@@ -1461,3 +1339,229 @@ def test_auto_caption_preference_and_late_track(mocked_page):
     expect(page.get_by_label("Caption track")).to_have_value("1")
     expect(page.get_by_role("button", name="Translate captions")).to_be_visible()
     assert page.evaluate("document.querySelector('video').textTracks[1].cues[0].text") == "Chào bạn"
+
+
+@pytest.mark.parametrize("width,height", [(1440, 900), (1100, 720), (390, 844)])
+def test_navigation_docks_below_content(mocked_page, width, height):
+    page = mocked_page
+    page.set_viewport_size({"width": width, "height": height})
+    dock = page.locator(".app-navigation-items")
+    for name in ["Browse", "My List", "Downloads", "Manga", "Sources", "Search", "Settings", "Home"]:
+        dock.get_by_role("button", name=name, exact=True).click()
+        expect(page.locator(".app-navigation-brand")).to_have_text("ani-desk")
+        box = dock.bounding_box()
+        assert box["y"] > height - 100 and box["y"] + box["height"] <= height
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width
+    logo = page.locator(".app-navigation-brand img")
+    assert logo.evaluate("node => node.naturalWidth") > 0
+
+
+def test_caption_overlay_size_position_and_background(mocked_page):
+    page = mocked_page
+    page.get_by_role("button", name="Sources", exact=True).click()
+    page.get_by_role("button", name="Open a video").click()
+    page.get_by_label("Source URL").fill("https://example.org/demo.mp4")
+    page.get_by_role("button", name="Play", exact=True).click()
+    # No media is loaded, so provide the cues a playing track would activate.
+    page.evaluate("""() => {
+        const track = document.querySelector('video').addTextTrack('subtitles','English','en');
+        const sign = new VTTCue(0, 9, 'Tokyo <i>Station</i>');
+        sign.snapToLines = false; sign.line = 10;
+        const cues = [new VTTCue(0, 9, 'Tom &amp; Jerry'), sign];
+        cues.forEach(cue => track.addCue(cue));
+        Object.defineProperty(track, 'activeCues', {value: cues});
+        window.captionTrack = track;
+    }""")
+    page.wait_for_function("window.captionTrack.mode === 'hidden'")
+    page.evaluate("window.captionTrack.dispatchEvent(new Event('cuechange'))")
+    below = page.locator(".caption-layer:not(.at-top)")
+    above = page.locator(".caption-layer.at-top")
+    expect(below).to_have_text("Tom & Jerry")
+    expect(above).to_have_text("Tokyo Station")
+    font = "node => parseFloat(getComputedStyle(node).fontSize)"
+    before = below.evaluate(font)
+    page.get_by_role("button", name="Subtitles and translation").click()
+    page.get_by_label("Caption size").fill("200")
+    assert below.evaluate(font) == pytest.approx(before * 2)
+    page.get_by_label("Caption background").select_option("box")
+    expect(below).to_have_attribute("data-back", "box")
+    page.get_by_label("Caption position").select_option("top")
+    expect(below).to_have_count(0)
+    expect(above.locator("p")).to_have_count(2)
+    assert '"place":"top"' in page.evaluate("localStorage.getItem('shelf:captionLook')")
+
+
+def test_auto_translate_without_apple_falls_back_online(mocked_page):
+    page = mocked_page
+    page.evaluate("Object.defineProperty(navigator, 'userAgent', {value: 'Windows NT 10.0'})")
+    sent = []
+    cors = {"Access-Control-Allow-Origin": "*"}
+
+    def limited(route):
+        sent.append("google")
+        route.fulfill(status=429, body="", headers=cors)
+
+    def second(route):
+        sent.append("second")
+        route.fulfill(json=["Xin chào"], headers=cors)
+
+    def server(route):
+        sent.append(route.request.post_data_json["q"])
+        route.fulfill(json={"translatedText": ["Chào bạn"]}, headers=cors)
+
+    page.route("https://translate.googleapis.com/**", limited)
+    page.route("https://clients5.google.com/**", second)
+    page.route("http://127.0.0.1:5000/**", server)
+    page.get_by_role("button", name="Sources", exact=True).click()
+    page.get_by_role("button", name="Open a video").click()
+    page.get_by_label("Source URL").fill("https://example.org/demo.mp4")
+    page.get_by_role("button", name="Play", exact=True).click()
+    page.evaluate("""() => document.querySelector('video')
+        .addTextTrack('subtitles','English','en').addCue(new VTTCue(0, 180, 'Hello'))""")
+    page.wait_for_timeout(900)
+    assert sent == []
+    page.get_by_role("button", name="Subtitles and translation").click()
+    page.get_by_label("Auto-translate", exact=True).select_option("vi")
+    expect(page.locator(".cc-panel [role=status]")).to_contain_text("1 cue")
+    text = "document.querySelector('video').textTracks[0].cues[0].text"
+    assert page.evaluate(text) == "Hello\nXin chào"
+    assert sent == ["google", "second"]
+    page.get_by_role("button", name="Stop translation").click()
+    page.get_by_label("Translation engine").select_option("server")
+    page.get_by_role("button", name="Translate captions").click()
+    page.wait_for_function(text + " === 'Hello\\nChào bạn'")
+    assert sent[-1] == ["Hello"]
+
+
+def test_next_episode_button_and_shortcut(mocked_page):
+    page = mocked_page
+    page.locator(".app-navigation-items button[aria-label=Search]").click()
+    page.locator(".search-input-shell input").fill("Naruto")
+    page.locator(".search-result").first.click()
+    page.locator(".detail-actions button.primary").click()
+    page.locator(".episode-list-row").first.click()
+    playing = page.locator(".player-now-playing small")
+    expect(playing).to_have_text("Episode 1")
+    expect(page.locator(".app-navigation-brand")).to_have_count(0)
+    page.get_by_role("button", name="Next episode").click()
+    expect(playing).to_have_text("Episode 2")
+    page.keyboard.press("n")
+    expect(playing).to_have_text("Episode 3")
+
+
+def test_manga_page_translation_places_bubbles(mocked_page):
+    import io
+    import struct
+    import zipfile
+    import zlib
+
+    def png(width, height):
+        def chunk(kind, data):
+            body = kind + data
+            return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+        rows = (b"\0" + b"\xff" * width) * height
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as book:
+        book.writestr("1.png", png(500, 700))
+        book.writestr("2.png", png(500, 700))
+    page = mocked_page
+    page.evaluate("""() => {
+        Object.defineProperty(navigator, "userAgent", {value:"Macintosh"});
+        const invoke = window.__TAURI_INTERNALS__.invoke;
+        window.pageRequests = [];
+        window.__TAURI_INTERNALS__.invoke = (cmd, args) => {
+            if (cmd === 'translate_captions') return Promise.resolve(
+                args.from === 'ja' && args.to === 'vi' ? ['Xin chào'] : args.lines);
+            if (cmd !== 'read_page') return invoke(cmd, args);
+            window.pageRequests.push(args);
+            return Promise.resolve({source: 'ja', bubbles: [{x:.5, y:.1, w:.2, h:.1, text:'こんにちは'}]});
+        };
+    }""")
+    page.get_by_role("button", name="Manga", exact=True).click()
+    page.get_by_label("Import CBZ").set_input_files(
+        {"name": "Demo.cbz", "mimeType": "application/zip", "buffer": archive.getvalue()})
+    page.locator(".catalog-card").filter(has_text="Demo").click()
+    page.get_by_role("button", name="Read now").click()
+    expect(page.locator(".reader-page img")).to_be_visible()
+    assert page.evaluate("window.pageRequests.length") == 0
+    for name in ["LTR", "RTL", "Fit width", "Fit page"]:
+        page.get_by_role("button", name=name, exact=True).click()
+    page.get_by_label("Translate pages").select_option("vi")
+    bubble = page.locator(".reader-page foreignObject")
+    expect(bubble).to_have_text("Xin chào")
+    request = page.evaluate("window.pageRequests[0]")
+    assert request["page"].startswith("iVBOR")
+    page.get_by_role("button", name="Next page").click()
+    page.wait_for_function("window.pageRequests.length === 2")
+    page.get_by_label("Translate pages").select_option("")
+    expect(bubble).to_have_count(0)
+    # An imported book must not reach an online service, even if one is selected.
+    online = []
+    page.on("request", lambda request: online.append(request.url)
+            if "google" in request.url or "mymemory" in request.url else None)
+    for engine in ["online", "auto"]:
+        page.evaluate("""engine => {
+            localStorage.setItem('shelf:captionEngine', JSON.stringify(engine));
+            const invoke = window.__TAURI_INTERNALS__.invoke;
+            window.__TAURI_INTERNALS__.invoke = (cmd, args) => cmd === 'translate_captions'
+                ? Promise.reject('No language pack') : invoke(cmd, args);
+        }""", engine)
+        page.get_by_label("Translate pages").select_option("vi")
+        expect(page.locator(".reader [role=alert]")).to_contain_text(
+            "this computer only" if engine == "online" else "No language pack")
+        page.get_by_label("Translate pages").select_option("")
+    assert online == []
+
+
+def first_launch(page):
+    page.evaluate("""() => {
+        localStorage.clear();
+        sessionStorage.clear();
+        localStorage.setItem('test:welcome', '1');
+        localStorage.setItem('__TAURI_MOCK_STATE__', JSON.stringify(
+            {continue_watching: [], my_list: [], downloads: []}));
+    }""")
+    page.reload()
+
+
+def test_intro_plays_once_and_can_be_skipped(mocked_page):
+    page = mocked_page
+    first_launch(page)
+    expect(page.locator(".intro-play")).to_be_visible()
+    page.keyboard.press("Space")
+    expect(page.locator(".intro")).to_have_count(0, timeout=1000)
+    expect(page.locator(".setup")).to_be_visible()
+    page.reload()
+    expect(page.locator(".setup")).to_be_visible()
+    expect(page.locator(".intro-play")).to_have_count(0)
+
+
+def test_first_run_setup_saves_choices(mocked_page):
+    page = mocked_page
+    first_launch(page)
+    setup = page.get_by_role("dialog")
+    expect(setup).to_be_visible(timeout=6000)  # the intro ends by itself
+    setup.get_by_role("radio", name="Tiếng Việt").click()
+    setup.get_by_role("button", name="Continue").click()
+    setup.get_by_role("radiogroup", name="Auto-translate").get_by_role("radio", name="On").click()
+    setup.get_by_role("radio", name="Top").click()
+    expect(setup.locator(".caption-layer.at-top")).to_contain_text("Đêm vẫn còn dài.")
+    setup.get_by_role("button", name="Continue").click()
+    setup.get_by_role("radio", name="Black").click()
+    setup.get_by_role("button", name="Start watching").click()
+    expect(page.locator(".home-command-center")).to_be_visible()
+    assert page.locator("html").get_attribute("data-theme") == "oled"
+    saved = page.evaluate("['autoCaptions','language','captionLook','setup'].map(k => JSON.parse(localStorage.getItem('shelf:' + k)))")
+    assert saved[0] == "vi" and saved[1] == "vietnamese" and saved[2]["place"] == "top" and saved[3] is True
+    page.reload()
+    expect(page.locator(".home-command-center")).to_be_visible()
+    page.locator(".app-navigation-items button[aria-label=Search]").click()
+    expect(page.locator(".language-switch button.active")).to_have_text("Vietnamese")
+    page.locator(".app-navigation-items button[aria-label=Settings]").click()
+    page.get_by_role("button", name="Run setup").click()
+    expect(setup).to_be_visible()
+    setup.get_by_role("button", name="Skip").click()
+    expect(page.locator(".settings-page")).to_be_visible()

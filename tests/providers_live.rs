@@ -255,3 +255,11 @@ async fn added_sources() -> Result<()> {
     anyhow::ensure!(count == 4, "{count}/4 passed");
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "live network"]
+async fn open_film_sources_play() -> Result<()> {
+    use ani_desk_core::providers::{archive::Archive, nasa::Nasa};
+    assert_live_playback(&Archive::default(), "nosferatu").await?;
+    assert_live_playback(&Nasa::default(), "apollo 11").await
+}

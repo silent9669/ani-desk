@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { isNativeRuntime } from "./api";
+import type { Bubble } from "./page-tools";
+import { defaultEngine, translateLines } from "./translate";
 import {
   httpsUrl,
   parseFeed,
@@ -21,16 +22,7 @@ export function saveSetting(key: string, value: unknown) {
   localStorage.setItem("shelf:" + key, JSON.stringify(value));
 }
 export async function getText(url: string) {
-  if (isNativeRuntime())
-    return invoke<string>("read_feed", { url: httpsUrl(url) });
-  const response = await fetch(httpsUrl(url), {
-    credentials: "omit",
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!response.ok) throw new Error("HTTP " + response.status);
-  const text = await response.text();
-  if (text.length > 8 * 1024 * 1024) throw new Error("Feed is too large.");
-  return text;
+  return invoke<string>("read_feed", { url: httpsUrl(url) });
 }
 export async function getFeed(url: string) {
   return parseFeed(await getText(url), url);
@@ -185,4 +177,31 @@ export async function importArchive(file: File) {
     title: file.name.replace(/\.(cbz|zip)$/i, ""),
     images,
   });
+}
+
+export async function translatePage(page: string, to: string) {
+  // Imported pages are blobs. Send their bytes, but let Rust fetch remote pages.
+  const imported = page.startsWith("blob:");
+  if (imported) {
+    const blob = await (await fetch(page)).blob();
+    page = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(",")[1]);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+  const { bubbles, source } = await invoke<{
+    bubbles: Bubble[];
+    source: string;
+  }>("read_page", { page });
+  if (!bubbles.length || source.slice(0, 2) === to) return [];
+  const engine = defaultEngine(readSetting("captionEngine", ""));
+  const lines = await translateLines(
+    engine,
+    { from: source, to, lines: bubbles.map((b) => b.text) },
+    readSetting("captionEndpoint", ""),
+    imported,
+  );
+  return bubbles.map((bubble, i) => ({ ...bubble, text: lines[i] }));
 }

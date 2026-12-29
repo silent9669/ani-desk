@@ -10,6 +10,8 @@ import {
   Film,
   FolderOpen,
   Heart,
+  Languages,
+  Loader2,
   Plus,
   Search,
   Trash2,
@@ -25,6 +27,7 @@ import {
   saveSetting,
   searchDex,
   storeBook,
+  translatePage,
   type LocalBook,
 } from "./shelf";
 import {
@@ -34,9 +37,9 @@ import {
   type Feed,
   type Video,
 } from "./feeds";
+import { bubbleBox, type Bubble } from "./page-tools";
 import { supports, type Group } from "./sources";
 import type { Source } from "./types";
-import { isNativeRuntime } from "./api";
 
 function message(err: unknown) {
   return err instanceof Error ? err.message : String(err);
@@ -79,7 +82,6 @@ export function SourceList({
   const [busy, setBusy] = useState(false);
   const [kind, setKind] = useState("feed");
   const [query, setQuery] = useState("");
-  const native = isNativeRuntime();
   const [group, setGroup] = useState<Group | "all">("all");
   const [ccOnly, setCcOnly] = useState(false);
   const filtered = sources.filter(
@@ -129,10 +131,7 @@ export function SourceList({
   return (
     <section className="library-page">
       <header className="library-title">
-        <div>
-          <p>Library</p>
-          <h1>Sources</h1>
-        </div>
+        <h1>Sources</h1>
       </header>
       <div className="source-split">
         <div>
@@ -151,11 +150,6 @@ export function SourceList({
                 </button>
               ))}
             </div>
-            <p>
-              {kind === "feed"
-                ? "Add a manga or video collection from a JSON or M3U feed. Saved URLs stay on this device."
-                : "Paste a direct HTTPS video or playlist link. Use only media you can access and save."}
-            </p>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -174,7 +168,7 @@ export function SourceList({
               <button className="lib-primary" disabled={busy}>
                 {kind === "feed" ? "Add" : "Play"}
               </button>
-              {native && kind === "video" && (
+              {kind === "video" && (
                 <button
                   type="button"
                   aria-label="Download video"
@@ -208,8 +202,7 @@ export function SourceList({
             )}
             {status && <p role="alert">{status}</p>}
           </div>
-          <h2>My feeds</h2>
-          {!links.length && <p>Added collections will appear here.</p>}
+          {!!links.length && <h2>My feeds</h2>}
           {links.map((link) => (
             <div className="library-line" key={link}>
               <button disabled={busy} onClick={() => void load(link)}>
@@ -265,14 +258,12 @@ export function SourceList({
                       <Film />
                       {v.title}
                     </button>
-                    {native && (
-                      <button
+                    <button
                         aria-label={"Download " + v.title}
                         onClick={() => onVideo(v, true)}
                       >
                         <Download />
                       </button>
-                    )}
                   </div>
                 ))}
             </>
@@ -345,10 +336,6 @@ export function SourceList({
               {!filtered.length && (
                 <p role="status">No providers match these filters.</p>
               )}
-              <small>
-                CC means the provider can supply separate captions. Languages
-                vary by episode.
-              </small>
             </>
           )}
         </div>
@@ -413,6 +400,29 @@ export function MangaLibrary({
   const views = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(() => readSetting("fitPage", true));
   const [failed, setFailed] = useState(false);
+  const canTranslate = navigator.userAgent.includes("Mac");
+  const [pageLanguage, setPageLanguage] = useState(() =>
+    readSetting("pageTranslate", ""),
+  );
+  const [bubbles, setBubbles] = useState<Bubble[]>([]);
+  const [translating, setTranslating] = useState(false);
+  const [size, setSize] = useState<[number, number]>([0, 0]);
+  const page = reading?.pages[reading.at];
+  useEffect(() => {
+    setBubbles([]);
+    setTranslating(false);
+    if (!page || !pageLanguage || !canTranslate) return;
+    let active = true;
+    setTranslating(true);
+    setError("");
+    translatePage(page, pageLanguage)
+      .then((found) => active && setBubbles(found))
+      .catch((e) => active && setError(message(e)))
+      .finally(() => active && setTranslating(false));
+    return () => {
+      active = false;
+    };
+  }, [page, pageLanguage, canTranslate]);
   useEffect(() => {
     let active = true;
     const urls: string[] = [];
@@ -594,10 +604,26 @@ export function MangaLibrary({
           >
             {fit ? "Fit width" : "Fit page"}
           </button>
+          {canTranslate && (
+            <label className="reader-translate" aria-busy={translating}>
+              {translating ? <Loader2 className="spin" /> : <Languages />}
+              <select
+                aria-label="Translate pages"
+                value={pageLanguage}
+                onChange={(e) => {
+                  saveSetting("pageTranslate", e.target.value);
+                  setPageLanguage(e.target.value);
+                }}
+              >
+                <option value="">Original</option>
+                <option value="vi">Tiếng Việt</option>
+                <option value="en">English</option>
+              </select>
+            </label>
+          )}
         </header>
         <div
           className="reader-canvas"
-          title="Click the sides to turn pages or the center to hide controls (H)"
           ref={views}
           onClick={(e) => {
             const box = e.currentTarget.getBoundingClientRect();
@@ -620,14 +646,33 @@ export function MangaLibrary({
               </button>
             </p>
           ) : (
-            <img
-              key={reading.at}
-              alt={"Page " + (reading.at + 1)}
-              referrerPolicy="no-referrer"
-              className={fit ? "fit" : ""}
-              src={reading.pages[reading.at]}
-              onError={() => setFailed(true)}
-            />
+            <div className={fit ? "reader-page fit" : "reader-page"}>
+              <img
+                key={reading.at}
+                alt={"Page " + (reading.at + 1)}
+                referrerPolicy="no-referrer"
+                src={page}
+                onLoad={(e) =>
+                  setSize([
+                    e.currentTarget.naturalWidth,
+                    e.currentTarget.naturalHeight,
+                  ])
+                }
+                onError={() => setFailed(true)}
+              />
+              {!!bubbles.length && !!size[0] && (
+                <svg viewBox={`0 0 ${size[0]} ${size[1]}`}>
+                  {bubbles.map((b, i) => {
+                    const box = bubbleBox(b, size);
+                    return (
+                      <foreignObject key={i} {...box.frame}>
+                        <p style={{ fontSize: box.font }}>{b.text}</p>
+                      </foreignObject>
+                    );
+                  })}
+                </svg>
+              )}
+            </div>
           )}
         </div>
         <footer dir={rtl ? "rtl" : "ltr"}>
@@ -711,10 +756,7 @@ export function MangaLibrary({
   return (
     <section className="library-page">
       <header className="library-title">
-        <div>
-          <p>Library</p>
-          <h1>Manga</h1>
-        </div>
+        <h1>Manga</h1>
         <label className="import-file">
           <FolderOpen /> Import CBZ
           <input
@@ -908,9 +950,6 @@ export function MangaLibrary({
                     ? "Your manga library"
                     : "No titles found"}
                 </h2>
-                <p>
-                  Import a CBZ to read offline, or browse chapters by language.
-                </p>
                 <button
                   className="lib-primary"
                   onClick={() => {

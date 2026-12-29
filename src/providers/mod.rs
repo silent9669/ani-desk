@@ -3,11 +3,13 @@ pub mod animegg;
 pub mod animehay;
 pub mod animevietsub;
 pub mod anizone;
+pub mod archive;
 pub mod commons;
 pub mod hianime;
 pub mod kkphim;
 pub mod miruro;
 pub mod moviebox;
+pub mod nasa;
 pub mod ophim;
 pub mod peertube;
 pub mod vsmov;
@@ -248,6 +250,12 @@ impl ProviderRegistry {
         }
         if config.sources.commons {
             providers.push(Arc::new(commons::Commons::default()));
+        }
+        if config.sources.archive {
+            providers.push(Arc::new(archive::Archive::default()));
+        }
+        if config.sources.nasa {
+            providers.push(Arc::new(nasa::Nasa::default()));
         }
         Self { providers }
     }

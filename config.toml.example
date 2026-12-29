@@ -28,6 +28,8 @@ ophim = false # API currently returns 404
 peertube = true
 blender = true
 commons = true
+archive = true # Internet Archive, openly licensed films
+nasa = true
 
 # Enable AnimeVietSub through the AniMapper streaming API (Vietnamese)
 animevietsub = true

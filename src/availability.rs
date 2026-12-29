@@ -1,4 +1,4 @@
-//! Catalog matching and source health shared by the desktop and hosted app.
+//! Catalog matching and source health for the desktop app.
 use crate::providers::{Anime, AnimeProvider, Language, ProviderCapabilities, ProviderRegistry};
 use serde::Serialize;
 use std::time::Duration;

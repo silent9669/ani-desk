@@ -4,6 +4,7 @@ mod captions;
 mod download;
 mod library;
 mod proxy;
+mod system_icons;
 use ani_desk_core::availability::{
     self, language_group, language_label, normalize_title, AnimeDto, ProviderAvailabilityDto,
     SourceDto,
@@ -1414,8 +1415,10 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             sync_toolbar,
+            system_icons::system_icons,
             library::read_feed,
             captions::translate_captions,
+            captions::read_page,
             list_sources,
             list_provider_health,
             retry_provider_health,
