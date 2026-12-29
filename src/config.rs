@@ -44,6 +44,10 @@ pub struct SourcesConfig {
     pub blender: bool,
     #[serde(default = "default_true")]
     pub commons: bool,
+    #[serde(default = "default_true")]
+    pub archive: bool,
+    #[serde(default = "default_true")]
+    pub nasa: bool,
     #[serde(default)]
     pub ophim: bool,
 
@@ -97,6 +101,8 @@ impl Default for SourcesConfig {
             peertube: true,
             blender: true,
             commons: true,
+            archive: true,
+            nasa: true,
             ophim: false,
             animevietsub: false,
             animetvn: false,
