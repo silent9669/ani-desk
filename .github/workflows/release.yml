@@ -9,7 +9,7 @@ on:
       version:
         description: "Release tag to publish"
         required: true
-        default: "v1.0.10"
+        default: "v1.0.0"
 
 permissions:
   contents: write
@@ -37,7 +37,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - name: Install Rust
@@ -77,7 +77,7 @@ jobs:
       matrix:
         include:
           - name: macos-aarch64
-            os: macos-15
+            os: macos-26 # Liquid Glass and translation need the macOS 26 SDK
             target: aarch64-apple-darwin
             build_args: "--target aarch64-apple-darwin --bundles app,dmg --ci"
             collect_platform: macos-aarch64
@@ -105,7 +105,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - name: Install Linux Tauri dependencies
@@ -195,21 +195,15 @@ jobs:
           draft: false
           prerelease: false
           body: |
-            ## ani-desk ${{ needs.validate.outputs.version }}
+            Watch films and anime with translated captions, and read manga.
 
-            ani-desk ${{ needs.validate.outputs.version }} ships real desktop installers:
+            | System | Download |
+            | --- | --- |
+            | macOS 15 or later, Apple Silicon | `.dmg` |
+            | Windows | `-setup.exe` or `.msi` |
+            | Linux | `.AppImage`, `.deb` or `.rpm` |
 
-            - macOS `.dmg` app bundle for Apple Silicon Macs on macOS 15+
-            - Windows NSIS setup and MSI installers
-            - Linux AppImage, deb, and rpm packages
-            - Signed Tauri updater metadata in `latest.json`
-            - Responsive Railway-ready web client and authenticated hosted API
-
-            The app icon is generated from `logo.png` and appears in Finder/Dock,
-            Start Menu/taskbar, and Linux desktop launchers where supported.
-
-            These artifacts are unsigned. macOS Gatekeeper or Windows
-            SmartScreen may ask you to approve the app on first launch.
+            The installers are not notarized or code signed, so macOS or Windows may ask you to approve the app the first time you open it. If macOS says it is damaged, run `xattr -cr /Applications/ani-desk.app`.
 
   verify-release-assets:
     name: Verify public release assets
