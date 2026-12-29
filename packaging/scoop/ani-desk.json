@@ -1,12 +1,12 @@
 {
-  "version": "1.0.1",
+  "version": "1.0.10",
   "description": "Desktop app for anime streaming",
   "homepage": "https://github.com/silent9669/ani-desk",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/silent9669/ani-desk/releases/download/v1.0.1/ani-desk_1.0.1_x64-setup.exe#/ani-desk-setup.exe",
-      "hash": "PLACEHOLDER_SHA256_NSIS"
+      "url": "https://github.com/silent9669/ani-desk/releases/download/v1.0.10/ani-desk_1.0.10_x64-setup.exe#/ani-desk-setup.exe",
+      "hash": "77c3c0d92d2f830047c68341d59249e4702cf08bf84720ba2913c4c2e6a5984b"
     }
   },
   "installer": {
